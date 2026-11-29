@@ -49,9 +49,10 @@ def _norm_conf(v) -> str | None:
 
 
 def _uri_to_path(uri: str, root: Path | None) -> str:
-    if uri.startswith("file:"):
-        uri = unquote(urlparse(uri).path)
-    path = uri.replace("\\", "/")
+    # SARIF artifact URIs are percent-encoded, relative ones too (Bandit
+    # quotes relative paths), so every URI is decoded (review m-02).
+    uri = urlparse(uri).path if uri.startswith("file:") else uri
+    path = unquote(uri).replace("\\", "/")
     if root is not None:
         r = str(root.resolve()).replace("\\", "/").rstrip("/") + "/"
         if path.startswith(r):
@@ -64,12 +65,37 @@ def _uri_to_path(uri: str, root: Path | None) -> str:
     return path.lstrip("/") if root is not None else path
 
 
-def _rule_for(result: dict, rules: list[dict], by_id: dict[str, dict]) -> dict:
-    idx = result.get("ruleIndex")
+def _rule_for(result: dict, driver_rules: list[dict], ext_rules: list[list[dict]],
+              by_id: dict[str, dict]) -> dict:
+    """Find the reportingDescriptor of a result.
+
+    Rules can sit in tool.driver.rules or in tool.extensions[i].rules; a result
+    then points at them through rule.toolComponent.index and rule.index
+    (SARIF 2.1.0 reportingDescriptorReference). Query packs can be reported as
+    extensions, so both places are searched (review m-10).
+    """
+    ref = result.get("rule") or {}
+    comp = (ref.get("toolComponent") or {}).get("index")
+    idx = ref.get("index", result.get("ruleIndex"))
+    rules = ext_rules[comp] if isinstance(comp, int) and 0 <= comp < len(ext_rules) else driver_rules
     if isinstance(idx, int) and 0 <= idx < len(rules):
         return rules[idx]
-    rid = result.get("ruleId") or (result.get("rule") or {}).get("id")
+    rid = result.get("ruleId") or ref.get("id")
     return by_id.get(rid, {})
+
+
+def original_rule_id(rid: str, known: set[str] | None) -> str:
+    """Undo Semgrep's rule-id rewriting ("dir.sub.rule-id" -> "rule-id").
+
+    Semgrep prefixes local rule ids with their directory path unless
+    --no-rewrite-rule-ids is given (default rewrite_rule_ids = true in
+    Scan_CLI.ml). The adapter passes that flag; this is a fallback so that
+    born dates, leak flags and severities share one key (review M-06).
+    """
+    if not known or rid in known:
+        return rid
+    hits = [k for k in known if rid.endswith("." + k)]
+    return max(hits, key=len) if hits else rid
 
 
 def _relationship_cwes(rule: dict) -> tuple[int, ...]:
@@ -83,7 +109,8 @@ def _relationship_cwes(rule: dict) -> tuple[int, ...]:
 
 
 def normalize_sarif(doc: dict, tool_id: str, fmt: str = "generic", root: Path | None = None,
-                    severity_overrides: dict[str, str] | None = None) -> list[Alert]:
+                    severity_overrides: dict[str, str] | None = None,
+                    rule_ids: set[str] | None = None) -> list[Alert]:
     if fmt not in FORMATS:
         raise CpbError(f"unknown SARIF format {fmt!r}; expected one of {FORMATS}")
     if not isinstance(doc, dict) or "runs" not in doc:
@@ -91,16 +118,23 @@ def normalize_sarif(doc: dict, tool_id: str, fmt: str = "generic", root: Path | 
     overrides = {k: v.lower() for k, v in (severity_overrides or {}).items()}
     alerts: list[Alert] = []
     for run in doc.get("runs", []):
-        driver = (run.get("tool") or {}).get("driver") or {}
+        tool = run.get("tool") or {}
+        driver = tool.get("driver") or {}
         rules = driver.get("rules", []) or []
-        by_id = {r.get("id"): r for r in rules}
+        ext_rules = [(e or {}).get("rules", []) or [] for e in tool.get("extensions", []) or []]
+        by_id: dict = {}
+        for group in [rules] + ext_rules:
+            for r in group:
+                by_id.setdefault(r.get("id"), r)
         for res in run.get("results", []) or []:
             if res.get("suppressions"):
                 # Suppressed in source (e.g. nosemgrep) -> the developer would not
                 # see it; kept out of policy alert sets (DESIGN §14.5 open item).
                 continue
-            rule = _rule_for(res, rules, by_id)
+            rule = _rule_for(res, rules, ext_rules, by_id)
             rid = res.get("ruleId") or rule.get("id") or "unknown"
+            if fmt == "semgrep":
+                rid = original_rule_id(rid, rule_ids)
             locs = res.get("locations") or []
             if not locs:
                 continue
