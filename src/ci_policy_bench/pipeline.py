@@ -52,7 +52,7 @@ def _select_settings(cfg: dict) -> dict:
     }
 
 
-def selection_key(cfg: dict) -> str:
+def selection_hash(cfg: dict) -> str:
     """Hash of everything that decides the selection (review m-04)."""
     st = _select_settings(cfg)
     parts = {"settings": st,
@@ -68,7 +68,7 @@ def selection_key(cfg: dict) -> str:
 def stage_select(cfg: dict) -> Path:
     work = Path(cfg["workdir"])
     repo_root = Path(cfg["repo_root"])
-    key = selection_key(cfg)
+    key = selection_hash(cfg)
     if cfg.get("fixtures"):
         build_from_recipe(require_file(cfg["fixtures"]), repo_root)
     rows = read_jsonl(Path(cfg["dataset"]))
@@ -83,7 +83,7 @@ def stage_select(cfg: dict) -> Path:
         raise CpbError("held-out CVEs found but no holdout salt: set CPB_HOLDOUT_SALT (see .env_template)")
     work.mkdir(parents=True, exist_ok=True)
     write_jsonl(work / "targets.jsonl", [t.to_dict() for t in targets])
-    write_json(work / "select.json", {"attrition": counts, "selection_key": key})
+    write_json(work / "select.json", {"attrition": counts, "selection_hash": key})
     (work / "holdout.sha256.txt").write_text("".join(h + "\n" for h in seal_holdout(held, salt or "")),
                                              encoding="utf-8")
     return work / "targets.jsonl"
@@ -94,7 +94,7 @@ def _ensure_selection(cfg: dict) -> Path:
     work = Path(cfg["workdir"])
     sel = work / "select.json"
     if not (work / "targets.jsonl").exists() or not sel.exists() or \
-            read_json(sel).get("selection_key") != selection_key(cfg):
+            read_json(sel).get("selection_hash") != selection_hash(cfg):
         stage_select(cfg)
     return work / "targets.jsonl"
 
