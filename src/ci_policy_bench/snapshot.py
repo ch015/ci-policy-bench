@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import io
 import re
 import shutil
-import tarfile
 from dataclasses import dataclass
 from pathlib import Path
 
 from .functions import Func, functions_for, language_of
-from .util import git, git_bytes
+from .util import git, split_lines
 
 _TEST_PATH = re.compile(
     r"(^|/)(tests?|__tests__|testing|spec)(/|$)"
@@ -83,18 +81,49 @@ def index_snapshot(repo: Path, sha: str, languages: set[str]) -> tuple[dict[str,
     texts = read_blobs(repo, sha, paths)
     index = {}
     for p, t in texts.items():
-        index[p] = FileInfo(n_lines=len(t.splitlines()), funcs=functions_for(p, t))
+        index[p] = FileInfo(n_lines=len(split_lines(t)), funcs=functions_for(p, t))
     return index, texts
 
 
 def checkout(repo: Path, sha: str, dest: Path) -> Path:
-    """Materialize the tree of `sha` into `dest` (no .git, read by tools)."""
+    """Materialize the tree of `sha` into `dest` for tools (no .git).
+
+    Files are written from the tree's blobs, not with `git archive`: archive
+    honours the target repository's `.gitattributes` (`export-ignore`,
+    `export-subst`), so tools would see a different tree than the ground truth
+    index (review M-02). Symlinks and submodules are skipped because target
+    repositories are untrusted input; regular and executable files are kept.
+    """
     if dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
-    data = git_bytes(repo, "archive", "--format=tar", sha)
-    with tarfile.open(fileobj=io.BytesIO(data)) as tf:
-        tf.extractall(dest, filter="data")
+    out = git(repo, "ls-tree", "-r", "-z", "--full-tree", sha)
+    blobs: list[tuple[str, str, str]] = []
+    for entry in out.split("\0"):
+        if not entry:
+            continue
+        meta, path = entry.split("\t", 1)
+        mode, kind, obj = meta.split()
+        if kind != "blob" or mode == "120000":
+            continue
+        parts = path.split("/")
+        if path.startswith("/") or ".." in parts or ".git" in parts:
+            continue
+        blobs.append((mode, obj, path))
+    if not blobs:
+        return dest
+    data = git_batch(repo, "".join(f"{o}\n" for _, o, _ in blobs).encode())
+    pos = 0
+    for mode, obj, path in blobs:
+        nl = data.index(b"\n", pos)
+        size = int(data[pos:nl].split()[-1])
+        pos = nl + 1
+        target = dest / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data[pos:pos + size])
+        if mode == "100755":
+            target.chmod(0o755)
+        pos += size + 1
     return dest
 
 

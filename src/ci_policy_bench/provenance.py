@@ -14,7 +14,7 @@ from pathlib import Path
 
 import yaml
 
-from .util import git
+from .util import git, split_lines
 
 _WS = re.compile(r"\s+")
 
@@ -80,7 +80,7 @@ def fixture_leak(test_texts: list[str], cve_id: str, repo_name: str, l_windows: 
     if l_windows:
         tw = set()
         for t in test_texts:
-            tw |= window_hashes(t.splitlines())
+            tw |= window_hashes(split_lines(t))
         if tw & l_windows:
             reasons.append("code_overlap")
     return reasons

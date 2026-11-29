@@ -80,12 +80,19 @@ def _offset_after(os_: int, ol: int, ns: int, nl: int) -> int:
 def parse_unified_diff(text: str) -> list[FileDiff]:
     files: list[FileDiff] = []
     cur: FileDiff | None = None
-    for raw in text.splitlines():
+    in_body = False  # after the first @@ of a file, ---/+++ lines are content, not headers
+    for raw in text.split("\n"):
         if raw.startswith("diff --git "):
             cur = FileDiff(None, None)
             files.append(cur)
+            in_body = False
             continue
         if cur is None:
+            continue
+        if in_body:
+            m = _HUNK.match(raw)
+            if m:
+                cur.hunks.append(_hunk(m))
             continue
         if raw.startswith("rename from "):
             cur.old_path = raw[len("rename from "):]
@@ -100,12 +107,15 @@ def parse_unified_diff(text: str) -> list[FileDiff]:
         else:
             m = _HUNK.match(raw)
             if m:
-                os_, ol, ns, nl = (int(m.group(1)), int(m.group(2) or 1),
-                                   int(m.group(3)), int(m.group(4) or 1))
-                cur.hunks.append((os_, ol, ns, nl))
+                cur.hunks.append(_hunk(m))
+                in_body = True
     # pure renames without content change have no ---/+++ lines but do have
     # rename from/to; files with only mode changes have neither path: drop them
     return [f for f in files if f.old_path is not None or f.new_path is not None]
+
+
+def _hunk(m: re.Match) -> tuple[int, int, int, int]:
+    return (int(m.group(1)), int(m.group(2) or 1), int(m.group(3)), int(m.group(4) or 1))
 
 
 def _strip_prefix(p: str, prefix: str) -> str:

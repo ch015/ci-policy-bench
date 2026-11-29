@@ -49,6 +49,21 @@ def read_jsonl(path: Path) -> list[dict]:
     return rows
 
 
+def split_lines(text: str) -> list[str]:
+    """Split on "\n" only, like git and line-oriented tools.
+
+    str.splitlines() also breaks on \f, \x1c-\x1e, \x85 and U+2028/9, which
+    shifts line numbers against git (review m-01). A trailing newline does not
+    start a new line.
+    """
+    if not text:
+        return []
+    parts = text.split("\n")
+    if parts[-1] == "":
+        parts.pop()
+    return parts
+
+
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
