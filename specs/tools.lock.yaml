@@ -1,0 +1,19 @@
+# Pinned tool and rule versions (DESIGN §10.2). v0.1 checks the engine
+# version of installed external tools against `version` when a tool config
+# sets it. None of these tools are bundled with this repository.
+engines:
+  semgrep: {version: "1.187.0", license: "LGPL-2.1", source: "github.com/semgrep/semgrep"}
+  semgrep_time_aligned: {version: "1.100.0", note: "candidate for the 2024-12 rule snapshot; compatibility untested"}
+  opengrep: {version: "2.1.0", license: "LGPL-2.1", planned: "v0.2"}
+  codeql_cli: {version: "2.27.6", license: "GitHub CodeQL Terms (no redistribution)"}
+  codeql_cli_time_aligned: {version: "2.20.0", note: "released 2024-12-09"}
+  bandit: {version: "1.9.4", license: "Apache-2.0"}
+  gosec: {version: "2.30.0", license: "Apache-2.0", planned: "v0.4"}
+rules:
+  semgrep_rules_current: {repo: "github.com/semgrep/semgrep-rules", sha: "a5ad1714f00c9f7fde980cab0ea1d6dc6d414fd2", license: "Semgrep Rules License v1.0"}
+  semgrep_rules_snapshot_2024_12: {repo: "github.com/semgrep/semgrep-rules", sha: "0f5a85ceab1b82b193d0eaa418784c932d237d68", license: "LGPL-2.1 + Commons Clause"}
+  codeql_queries: {repo: "github.com/github/codeql", tag: "v1.27.0", license: "MIT"}
+data:
+  cwe: {version: "4.21", spec: "specs/datasets/cwe-4.21.yaml"}
+  spdx_license_list: {version: "3.29.0", sha256: "47d1cc681abe31166b342b6cc4aab13a6ba8ea5c48794697fe3bf8b1dbaf509a"}
+  cvefixes: {version: "1.0.8", spec: "specs/datasets/cvefixes-1.0.8.yaml", sha256: null}

@@ -1,0 +1,15 @@
+# SAST-applicable CWE list (DESIGN §6.1-2). Fixed by a person before test runs.
+# v0.1 draft; it is part of the preregistration and must not be tuned on the test split.
+cwe_version: "4.21"
+cwes:
+  - 22    # Path Traversal
+  - 78    # OS Command Injection
+  - 79    # Cross-site Scripting
+  - 89    # SQL Injection
+  - 94    # Code Injection
+  - 95    # Eval Injection
+  - 502   # Deserialization of Untrusted Data
+  - 611   # XXE
+  - 918   # SSRF
+  - 327   # Broken or Risky Crypto Algorithm
+  - 798   # Hard-coded Credentials

@@ -1,0 +1,27 @@
+# OSI allowlist for target repositories (DESIGN §4.4-1).
+# Every id below has isOsiApproved: true in SPDX License List 3.29.0
+# (spdx/license-list-data tag v3.29.0, json/licenses.json,
+#  sha256 47d1cc681abe31166b342b6cc4aab13a6ba8ea5c48794697fe3bf8b1dbaf509a, checked 2026-11-29).
+# Copyleft licenses are allowed for *analysis targets*; we never redistribute target code.
+spdx_license_list_version: "3.29.0"
+licenses:
+  - MIT
+  - Apache-2.0
+  - BSD-2-Clause
+  - BSD-3-Clause
+  - ISC
+  - MPL-2.0
+  - Unlicense
+  - 0BSD
+  - Zlib
+  - LGPL-2.1-only
+  - LGPL-2.1-or-later
+  - LGPL-3.0-only
+  - LGPL-3.0-or-later
+  - GPL-2.0-only
+  - GPL-2.0-or-later
+  - GPL-3.0-only
+  - GPL-3.0-or-later
+  - AGPL-3.0-only
+  - AGPL-3.0-or-later
+  - EPL-2.0

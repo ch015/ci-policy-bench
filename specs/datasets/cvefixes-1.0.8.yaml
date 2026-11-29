@@ -1,0 +1,13 @@
+# CVEfixes v1.0.8 (DESIGN §4.1). Code MIT, data CC BY 4.0.
+# Version DOI 10.5281/zenodo.13118970. Checksum as published by Zenodo
+# (records API, checked 2026-11-29). Zenodo publishes md5; record the sha256
+# in specs/tools.lock.yaml after the first verified download.
+name: cvefixes
+version: "1.0.8"
+doi: "10.5281/zenodo.13118970"
+license: "CC-BY-4.0 (data), MIT (code)"
+files:
+  - name: CVEfixes_v1.0.8.zip
+    url: "https://zenodo.org/api/records/13118970/files/CVEfixes_v1.0.8.zip/content"
+    size: 12708711268
+    checksum: "md5:4586a358977acfa4c60b1a2cdd096221"

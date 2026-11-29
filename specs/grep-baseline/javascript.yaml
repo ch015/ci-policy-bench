@@ -1,0 +1,8 @@
+# B2 simple sink grep baseline for JavaScript/TypeScript (DESIGN §8.3). Project work, MIT.
+languages: [javascript, typescript]
+patterns:
+  - {id: js.eval, regex: '(?<![\w.])eval\s*\(', cwes: [95], severity: high}
+  - {id: js.new-function, regex: 'new\s+Function\s*\(', cwes: [95], severity: high}
+  - {id: js.inner-html, regex: '\.(innerHTML|outerHTML)\s*=', cwes: [79], severity: medium}
+  - {id: js.document-write, regex: 'document\.write(ln)?\s*\(', cwes: [79], severity: medium}
+  - {id: js.child-process-exec, regex: '(child_process|\bcp)\.exec(Sync)?\s*\(', cwes: [78], severity: high}

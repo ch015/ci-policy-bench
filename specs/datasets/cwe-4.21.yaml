@@ -1,0 +1,12 @@
+# CWE 4.21 XML (DESIGN §10.2). MITRE CWE Terms of Use: keep the copyright
+# notice and terms with any copy. Not committed here; downloaded on demand.
+# sha256 computed from a download on 2026-11-29. MITRE may re-pack the zip;
+# a mismatch stops the run instead of silently using a different file.
+name: cwe
+version: "4.21"
+license: "MITRE CWE Terms of Use"
+files:
+  - name: cwec_v4.21.xml.zip
+    url: "https://cwe.mitre.org/data/xml/cwec_v4.21.xml.zip"
+    size: 2101714
+    checksum: "sha256:5225e2b4976696b5b90b62cdad0ddab4e8898103d61350971e366a377e718862"

@@ -1,0 +1,13 @@
+# B2 simple sink grep baseline for Python (DESIGN §8.3). Project work, MIT.
+# Written from public documentation and general knowledge; frozen before test runs.
+language: python
+patterns:
+  - {id: py.eval, regex: '(?<![\w.])eval\s*\(', cwes: [95], severity: high}
+  - {id: py.exec, regex: '(?<![\w.])exec\s*\(', cwes: [95], severity: high}
+  - {id: py.subprocess-shell-true, regex: 'subprocess\.\w+\(.*shell\s*=\s*True', cwes: [78], severity: high}
+  - {id: py.os-system, regex: 'os\.(system|popen)\s*\(', cwes: [78], severity: high}
+  - {id: py.pickle-loads, regex: 'pickle\.loads?\s*\(', cwes: [502], severity: high}
+  - {id: py.yaml-load, regex: 'yaml\.load\s*\((?!.*Loader\s*=\s*yaml\.SafeLoader)', cwes: [502], severity: medium}
+  - {id: py.sql-format, regex: '\.execute\s*\(\s*(f["'']|["''].*["'']\s*(%|\.format|\+))', cwes: [89], severity: high}
+  - {id: py.open-join, regex: 'open\s*\(\s*os\.path\.join\s*\(', cwes: [22], severity: low}
+  - {id: py.md5-sha1, regex: 'hashlib\.(md5|sha1)\s*\(', cwes: [327], severity: low}
