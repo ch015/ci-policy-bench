@@ -12,9 +12,11 @@ project and is covered by the MIT License above.
 Referenced, not redistributed
 -----------------------------
 - CWE identifiers (and a few short weakness names in spec comments) refer to
-  the MITRE CWE List, (c) The MITRE Corporation, used under the CWE Terms of
-  Use: https://cwe.mitre.org/about/termsofuse.html . The CWE XML itself is
-  downloaded on demand (specs/datasets/cwe-4.21.yaml) and never committed.
+  the MITRE CWE List. Copyright © 2006–2026, The MITRE Corporation. Used
+  under the CWE Terms of Use, reproduced in third_party/LICENSES/
+  CWE-TERMS-OF-USE.txt (https://cwe.mitre.org/about/termsofuse.html). The CWE
+  XML itself is downloaded on demand (specs/datasets/cwe-4.21.yaml) and never
+  committed.
 - SPDX license identifiers in specs/spdx/osi-allowlist.yaml come from the SPDX
   License List 3.29.0 (https://spdx.org/licenses/).
 - Datasets (CVEfixes and others) and tools (Semgrep, CodeQL, Bandit) are
