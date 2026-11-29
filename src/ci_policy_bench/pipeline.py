@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -25,7 +26,8 @@ from .scoring.recall import Scorer, build_policies
 from .snapshot import checkout, index_snapshot
 from .targets import load_list, seal_holdout, select
 from .tools import make_adapter
-from .util import (CpbError, canonical_json, git, read_json, read_jsonl, sha256_bytes, sha256_file,
+from .tools.base import version_matches
+from .util import (CpbError, canonical_json, git, read_json, read_jsonl, sha256_bytes, sha256_file, split_lines,
                    write_json, write_jsonl)
 
 ROOT = Path(".")
@@ -37,32 +39,63 @@ def _load_meta(path: Path) -> dict:
 
 
 # ---------------------------------------------------------------------------
-def stage_select(cfg: dict) -> Path:
-    work = Path(cfg["workdir"])
-    repo_root = Path(cfg["repo_root"])
-    if cfg.get("fixtures"):
-        build_from_recipe(require_file(cfg["fixtures"]), repo_root)
-    rows = read_jsonl(require_file(cfg["dataset"], "run `cpb ingest` or see README"))
-    meta = _load_meta(require_file(cfg["repos_meta"]))
+def _select_settings(cfg: dict) -> dict:
     s = cfg.get("select", {})
-    scfg = {
+    return {
         "languages": s.get("languages", ["python", "javascript", "typescript"]),
         "max_lang_files": s.get("max_lang_files", 10),
-        "applicable_cwes": load_list(require_file(s.get("applicable_cwes", "specs/cwe/sast-applicable.yaml")), "cwes"),
-        "osi_allowlist": load_list(require_file(s.get("osi_allowlist", "specs/spdx/osi-allowlist.yaml")), "licenses"),
+        "applicable_cwes_file": s.get("applicable_cwes", "specs/cwe/sast-applicable.yaml"),
+        "osi_allowlist_file": s.get("osi_allowlist", "specs/spdx/osi-allowlist.yaml"),
         "holdout_from": s.get("holdout_from", "2026-01-01"),
         "dev_fraction": s.get("dev_fraction", 0.2),
         "seed": cfg["seed"],
     }
+
+
+def selection_key(cfg: dict) -> str:
+    """Hash of everything that decides the selection (review m-04)."""
+    st = _select_settings(cfg)
+    parts = {"settings": st,
+             "dataset": sha256_file(require_file(cfg["dataset"], "run `cpb ingest` or see README")),
+             "repos_meta": sha256_file(require_file(cfg["repos_meta"])),
+             "fixtures": sha256_file(Path(cfg["fixtures"])) if cfg.get("fixtures") else None,
+             "applicable_cwes": sha256_file(require_file(st["applicable_cwes_file"])),
+             "osi_allowlist": sha256_file(require_file(st["osi_allowlist_file"])),
+             "cpb_version": __version__}
+    return sha256_bytes(canonical_json(parts).encode())
+
+
+def stage_select(cfg: dict) -> Path:
+    work = Path(cfg["workdir"])
+    repo_root = Path(cfg["repo_root"])
+    key = selection_key(cfg)
+    if cfg.get("fixtures"):
+        build_from_recipe(require_file(cfg["fixtures"]), repo_root)
+    rows = read_jsonl(Path(cfg["dataset"]))
+    meta = _load_meta(Path(cfg["repos_meta"]))
+    st = _select_settings(cfg)
+    scfg = dict(st, applicable_cwes=load_list(Path(st["applicable_cwes_file"]), "cwes"),
+                osi_allowlist=load_list(Path(st["osi_allowlist_file"]), "licenses"))
     targets, counts, held = select(rows, meta, repo_root, scfg)
+    s = cfg.get("select", {})
     salt = os.environ.get(s.get("holdout_salt_env", "CPB_HOLDOUT_SALT")) or s.get("holdout_salt")
     if held and not salt:
         raise CpbError("held-out CVEs found but no holdout salt: set CPB_HOLDOUT_SALT (see .env_template)")
     work.mkdir(parents=True, exist_ok=True)
     write_jsonl(work / "targets.jsonl", [t.to_dict() for t in targets])
-    write_json(work / "select.json", {"attrition": counts})
+    write_json(work / "select.json", {"attrition": counts, "selection_key": key})
     (work / "holdout.sha256.txt").write_text("".join(h + "\n" for h in seal_holdout(held, salt or "")),
                                              encoding="utf-8")
+    return work / "targets.jsonl"
+
+
+def _ensure_selection(cfg: dict) -> Path:
+    """Reuse the workdir selection only if it was made with the same inputs."""
+    work = Path(cfg["workdir"])
+    sel = work / "select.json"
+    if not (work / "targets.jsonl").exists() or not sel.exists() or \
+            read_json(sel).get("selection_key") != selection_key(cfg):
+        stage_select(cfg)
     return work / "targets.jsonl"
 
 
@@ -70,11 +103,29 @@ def stage_select(cfg: dict) -> Path:
 _LOCATION_KEYS = ("workdir", "results_dir", "repo_root")
 
 
-def _run_id(cfg: dict, targets: list[Target]) -> str:
-    """Content-addressed run id: experiment settings + targets + code version.
+def _provenance_fingerprint(cfg: dict) -> dict:
+    prov = cfg.get("provenance", {}) or {}
+    out: dict = {}
+    if prov.get("born_file"):
+        out["born_file"] = sha256_file(require_file(prov["born_file"]))
+    for tool_id, rr in sorted((prov.get("rules_repos") or {}).items()):
+        repo = Path(rr["path"])
+        if (repo / ".git").exists():
+            out[tool_id] = {"git_head": git(repo, "rev-parse", "HEAD").strip(),
+                            "dirty": bool(git(repo, "status", "--porcelain").strip())}
+        else:
+            out[tool_id] = None
+    return out
 
-    Output locations and local clone paths are excluded so the same experiment
-    gets the same id on any machine or checkout location.
+
+def _run_id(cfg: dict, targets: list[Target], fingerprints: dict) -> str:
+    """Content-addressed run id (review M-05).
+
+    Hashes the experiment settings, the selected targets, the code version and
+    a content fingerprint of every tool (pattern and recorded-SARIF hashes,
+    engine versions, rules checkout HEAD) and of the provenance inputs.
+    Output locations and local clone paths are excluded so the same
+    experiment gets the same id on any machine or checkout location.
     """
     clean = {k: v for k, v in cfg.items() if k not in _LOCATION_KEYS and not k.startswith("_")}
     prov = dict(clean.get("provenance") or {})
@@ -82,14 +133,15 @@ def _run_id(cfg: dict, targets: list[Target]) -> str:
         prov["rules_repos"] = sorted(prov["rules_repos"])
     clean["provenance"] = prov
     tgt = [{k: v for k, v in t.to_dict().items() if k != "repo"} for t in sorted(targets, key=lambda x: x.cve_id)]
-    h = sha256_bytes((canonical_json(clean) + canonical_json(tgt) + __version__).encode())
+    h = sha256_bytes((canonical_json(clean) + canonical_json(tgt) + canonical_json(fingerprints)
+                      + __version__).encode())
     return f"{cfg['name']}-{h[:12]}"
 
 
 def _l_windows(texts: dict[str, str], L) -> set[str]:
     out: set[str] = set()
     for path, lines in L.lines.items():
-        src = texts.get(path, "").splitlines()
+        src = split_lines(texts.get(path, ""))
         spans = [(f.start, f.end) for f in L.funcs.get(path, [])]
         spans += [(max(1, x - 2), x + 2) for x in L.orphan.get(path, set())]
         for s, e in spans:
@@ -97,16 +149,22 @@ def _l_windows(texts: dict[str, str], L) -> set[str]:
     return out
 
 
+TOOLS_LOCK = Path("specs/tools.lock.yaml")
+
+
 def stage_tools(cfg: dict) -> Path:
     work = Path(cfg["workdir"])
-    targets_path = work / "targets.jsonl"
-    if not targets_path.exists():
-        stage_select(cfg)
+    targets_path = _ensure_selection(cfg)
     targets = [Target.from_dict(r) for r in read_jsonl(targets_path)]
-    run_id = _run_id(cfg, targets)
-    out = Path(cfg["results_dir"]) / run_id
-    out.mkdir(parents=True, exist_ok=True)
     adapters = [make_adapter(t, ROOT) for t in cfg["tools"]]
+    # Pins and fingerprints are checked BEFORE any tool runs; a mismatch stops
+    # the run with nothing written (review M-04).
+    fingerprints = {"tools": {a.id: a.version() for a in adapters}, "provenance": _provenance_fingerprint(cfg)}
+    run_id = _run_id(cfg, targets, fingerprints)
+    out = Path(cfg["results_dir"]) / run_id
+    if out.exists():
+        shutil.rmtree(out)  # never mix files of an earlier, interrupted run
+    out.mkdir(parents=True)
     languages = set(cfg.get("select", {}).get("languages", ["python", "javascript", "typescript"]))
     started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
@@ -124,6 +182,8 @@ def stage_tools(cfg: dict) -> Path:
         for rid, rel in files.items():
             rule_tests[tool_id][rid] = [p.read_text(encoding="utf-8", errors="replace")
                                         for p in semgrep_test_file(repo / rel)]
+    known_ids = {a.id: a.rule_ids() for a in adapters}
+    overrides = {a.id: a.severity_overrides() for a in adapters}
 
     cves, alerts, runs, timing = [], [], [], []
     for t in sorted(targets, key=lambda x: x.cve_id):
@@ -137,9 +197,9 @@ def stage_tools(cfg: dict) -> Path:
         for role, sha in (("pre", t.parent), ("post", t.fix)):
             snap = checkout(repo, sha, work / "snapshots" / t.cve_id / role)
             for ad in adapters:
-                ctx = {"cve_id": t.cve_id, "role": role, "sha": sha, "language": t.language}
-                langs = ad.languages()
-                if langs is not None and t.language not in langs:
+                ctx = {"cve_id": t.cve_id, "role": role, "sha": sha, "language": t.language,
+                       "languages": t.languages}
+                if not ad.supports(t):
                     runs.append({"cve_id": t.cve_id, "role": role, "tool": ad.id, "status": "na", "message": ""})
                     continue
                 sarif_path = work / "sarif" / ad.id / t.cve_id / f"{role}.sarif"
@@ -150,7 +210,7 @@ def stage_tools(cfg: dict) -> Path:
                 if rr.status != "ok":
                     continue
                 found = normalize_sarif(load_sarif(Path(rr.sarif_path)), ad.id, ad.fmt, snap,
-                                        ad.severity_overrides())
+                                        overrides[ad.id], known_ids[ad.id])
                 for a in found:
                     alerts.append({"cve_id": t.cve_id, "role": role, **a.to_dict()})
                     if role == "pre" and ad.id in rule_tests and a.rule not in leak.get(ad.id, {}):
@@ -159,7 +219,7 @@ def stage_tools(cfg: dict) -> Path:
                         if reasons:
                             leak.setdefault(ad.id, {})[a.rule] = reasons
         cves.append({"cve_id": t.cve_id, "project": t.project, "language": t.language,
-                     "published": t.published, "cwes": t.cwes, "split": t.split,
+                     "languages": t.languages, "published": t.published, "cwes": t.cwes, "split": t.split,
                      "fix": t.fix, "parent": t.parent,
                      "L": L.to_dict(), "pre_index": {p: v.to_dict() for p, v in sorted(pre_index.items())},
                      "diffs": [d.to_dict() for d in diffs], "leak": leak})
@@ -168,16 +228,18 @@ def stage_tools(cfg: dict) -> Path:
     runs.sort(key=lambda r: (r["cve_id"], r["role"], r["tool"]))
     write_json(out / "experiment.json", {k: v for k, v in cfg.items() if not k.startswith("_")})
     write_jsonl(out / "targets.jsonl", [t.to_dict() for t in sorted(targets, key=lambda x: x.cve_id)])
+    shutil.copyfile(work / "select.json", out / "select.json")  # the report reads this copy (review m-03)
     write_json(out / "cves.json", cves)
     write_jsonl(out / "alerts.jsonl", alerts)
     write_jsonl(out / "runs.jsonl", runs)
     write_jsonl(out / "timing.jsonl", timing)
     write_json(out / "born.json", born)
-    write_json(out / "manifest.json", _manifest(cfg, out, adapters, targets, started))
+    # written last: stage_score treats a run without a manifest as incomplete
+    write_json(out / "manifest.json", _manifest(cfg, out, fingerprints, targets, started))
     return out
 
 
-def _manifest(cfg, out: Path, adapters, targets, started) -> dict:
+def _manifest(cfg, out: Path, fingerprints: dict, targets, started) -> dict:
     try:
         repo_commit = git(Path("."), "rev-parse", "HEAD").strip()
         dirty = bool(git(Path("."), "status", "--porcelain").strip())
@@ -191,7 +253,10 @@ def _manifest(cfg, out: Path, adapters, targets, started) -> dict:
         "config_sha256": config_hash(cfg),
         "dataset_sha256": sha256_file(Path(cfg["dataset"])),
         "uv_lock_sha256": sha256_file(lock) if lock.exists() else None,
-        "tools": {a.id: a.version() for a in adapters},
+        "tools_lock_sha256": sha256_file(TOOLS_LOCK) if TOOLS_LOCK.exists() else None,
+        "tools": fingerprints["tools"],
+        "tool_fingerprints": fingerprints["tools"],
+        "provenance": fingerprints["provenance"],
         "targets": [{"cve_id": t.cve_id, "repo": t.project, "parent": t.parent, "fix": t.fix}
                     for t in sorted(targets, key=lambda x: x.cve_id)],
         "seed": cfg["seed"],
@@ -208,16 +273,32 @@ def _manifest(cfg, out: Path, adapters, targets, started) -> dict:
 
 
 # ---------------------------------------------------------------------------
+CWE_FETCH_HINT = "run `cpb fetch dataset --spec specs/datasets/cwe-4.21.yaml --dest data/cwe`"
+
+
+def _check_manifest(run_dir: Path) -> dict:
+    man = read_json(require_file(run_dir / "manifest.json",
+                                 "the run is incomplete or failed; rerun `cpb run <experiment> --stage tools`"))
+    if man.get("run_id") != run_dir.name:
+        raise CpbError(f"manifest run_id {man.get('run_id')!r} does not match directory {run_dir.name!r}")
+    for tid, v in (man.get("tools") or {}).items():
+        pinned = v.get("pinned")
+        if pinned and not version_matches(str(pinned), v.get("version")):
+            raise CpbError(f"tool {tid}: recorded version {v.get('version')!r} does not match pinned {pinned!r}")
+    return man
+
+
 def stage_score(run_dir: Path) -> Path:
     run_dir = Path(run_dir)
     for f in ("experiment.json", "cves.json", "alerts.jsonl", "runs.jsonl", "born.json"):
         require_file(run_dir / f, "run `cpb run <experiment> --stage tools` first")
+    _check_manifest(run_dir)
     cfg = read_json(run_dir / "experiment.json")
     c = cfg.get("cwe", {}) or {}
     hier = c.get("hierarchy")
     if hier and not Path(hier).exists():
         if c.get("hierarchy_required"):
-            raise CpbError(f"CWE hierarchy not found: {hier} (run `cpb fetch cwe`)")
+            raise CpbError(f"CWE hierarchy not found: {hier} ({CWE_FETCH_HINT})")
         hier = None
     matcher = CweMatcher.from_files(Path(c["compat"]) if c.get("compat") else None,
                                     Path(hier) if hier else None, int(c.get("max_depth", 2)))
