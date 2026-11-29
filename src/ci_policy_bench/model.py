@@ -47,9 +47,10 @@ class Target:
     parent: str  # V- commit SHA
     cwes: list[int]
     published: str  # YYYY-MM-DD
-    language: str
+    language: str  # primary language (most changed source files)
     split: str = "test"
     extra: dict = field(default_factory=dict)
+    languages: list[str] = field(default_factory=list)  # every target language the fix touches
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -58,4 +59,5 @@ class Target:
     def from_dict(cls, d: dict) -> "Target":
         return cls(**{k: d[k] for k in ("cve_id", "project", "repo", "fix", "parent", "cwes",
                                         "published", "language")},
-                   split=d.get("split", "test"), extra=d.get("extra", {}))
+                   split=d.get("split", "test"), extra=d.get("extra", {}),
+                   languages=list(d.get("languages") or [d["language"]]))

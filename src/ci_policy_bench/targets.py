@@ -80,25 +80,73 @@ def assert_clean(rows: list[dict]) -> None:
 # filters and selection
 # --------------------------------------------------------------------------
 
-# Minimal license text signatures used to confirm the license at V- (§4.4-2).
-LICENSE_SIGNATURES = {
-    "MIT": ["permission is hereby granted, free of charge"],
-    "Apache-2.0": ["apache license", "version 2.0"],
-    "BSD-3-Clause": ["redistribution and use in source and binary forms", "neither the name"],
-    "BSD-2-Clause": ["redistribution and use in source and binary forms"],
-    "ISC": ["permission to use, copy, modify, and/or distribute this software"],
+# License text signatures used to confirm the license at V- (DESIGN §4.4-2).
+# Keyed by license family (SPDX id without -only/-or-later). "head" phrases
+# must appear in the first 300 characters (the title line, because the GNU,
+# Mozilla and Eclipse texts mention each other in their bodies), "body"
+# phrases anywhere, "not" phrases nowhere in the head. Checked against the
+# SPDX License List 3.29.0 license texts on 2026-11-29 (review M-08).
+LICENSE_SIGNATURES: dict[str, dict[str, list[str]]] = {
+    "MIT": {"body": ["permission is hereby granted, free of charge"]},
+    "Apache-2.0": {"head": ["apache license", "version 2.0"]},
+    "BSD-3-Clause": {"body": ["redistribution and use in source and binary forms", "neither the name"]},
+    "BSD-2-Clause": {"body": ["redistribution and use in source and binary forms"], "not_body": ["neither the name"]},
+    "ISC": {"body": ["permission to use, copy, modify, and/or distribute this software",
+                     "provided that the above copyright notice"]},
+    "0BSD": {"body": ["permission to use, copy, modify, and/or distribute this software"],
+             "not_body": ["provided that the above copyright notice"]},
+    "Zlib": {"body": ["altered source versions must be plainly marked as such"]},
+    "Unlicense": {"body": ["this is free and unencumbered software released into the public domain"]},
+    "MPL-2.0": {"head": ["mozilla public license", "version 2.0"]},
+    "EPL-2.0": {"head": ["eclipse public license", "2.0"]},
+    "LGPL-2.1": {"head": ["gnu lesser general public license", "version 2.1"]},
+    "LGPL-3.0": {"head": ["gnu lesser general public license", "version 3"]},
+    "GPL-2.0": {"head": ["gnu general public license", "version 2"], "not": ["lesser", "affero"]},
+    "GPL-3.0": {"head": ["gnu general public license", "version 3"], "not": ["lesser", "affero"]},
+    "AGPL-3.0": {"head": ["gnu affero general public license", "version 3"]},
+}
+
+# GitHub's `license.spdx_id` still returns deprecated SPDX ids for the GNU
+# family. They are deprecated (not removed) in SPDX 3.29.0 and do not say
+# "only" or "or later", so both current ids are candidates (review M-08).
+LEGACY_SPDX = {
+    "GPL-2.0": ["GPL-2.0-only", "GPL-2.0-or-later"], "GPL-2.0+": ["GPL-2.0-or-later"],
+    "GPL-3.0": ["GPL-3.0-only", "GPL-3.0-or-later"], "GPL-3.0+": ["GPL-3.0-or-later"],
+    "LGPL-2.1": ["LGPL-2.1-only", "LGPL-2.1-or-later"], "LGPL-2.1+": ["LGPL-2.1-or-later"],
+    "LGPL-3.0": ["LGPL-3.0-only", "LGPL-3.0-or-later"], "LGPL-3.0+": ["LGPL-3.0-or-later"],
+    "AGPL-3.0": ["AGPL-3.0-only", "AGPL-3.0-or-later"],
 }
 
 _LICENSE_FILE = re.compile(r"^(licen[cs]e|copying)(\.[a-z0-9]+)?$", re.I)
+_WS = re.compile(r"\s+")
 
 
-def license_at(repo: Path, sha: str, spdx: str) -> bool:
-    files = [p for p in list_files(repo, sha) if "/" not in p and _LICENSE_FILE.match(p)]
-    sig = LICENSE_SIGNATURES.get(spdx)
-    if not files or sig is None:
+def normalize_spdx(spdx: str | None) -> list[str]:
+    if not spdx:
+        return []
+    return list(LEGACY_SPDX.get(spdx, [spdx]))
+
+
+def license_family(spdx: str) -> str:
+    return re.sub(r"(-only|-or-later|\+)$", "", spdx)
+
+
+def matches_signature(text: str, family: str) -> bool:
+    sig = LICENSE_SIGNATURES.get(family)
+    if sig is None:
         return False
-    texts = read_blobs(repo, sha, files)
-    return any(all(s in t.lower() for s in sig) for t in texts.values())
+    body = _WS.sub(" ", text.lower())
+    head = body[:300]
+    return (all(p in head for p in sig.get("head", [])) and all(p in body for p in sig.get("body", []))
+            and not any(p in head for p in sig.get("not", []))
+            and not any(p in body for p in sig.get("not_body", [])))
+
+
+def license_at(repo: Path, sha: str, family: str) -> bool:
+    files = [p for p in list_files(repo, sha) if "/" not in p and _LICENSE_FILE.match(p)]
+    if not files:
+        return False
+    return any(matches_signature(t, family) for t in read_blobs(repo, sha, files).values())
 
 
 def load_list(path: Path, key: str) -> set:
@@ -140,6 +188,9 @@ def select(rows: list[dict], repos_meta: dict, repo_root: Path, cfg: dict) -> tu
     for cve in sorted(by_cve):
         items = by_cve[cve]
         r = items[0]
+        if not str(r.get("published") or "").strip():
+            drop("no_published_date")  # cannot place it before/after the holdout or rules
+            continue
         if str(r.get("published", "")) >= holdout_from:
             held.append(cve)
             drop("holdout_sealed")
@@ -151,8 +202,13 @@ def select(rows: list[dict], repos_meta: dict, repo_root: Path, cfg: dict) -> tu
         if meta is None:
             drop("no_repo_metadata")
             continue
-        if meta.get("spdx") not in osi:
+        cands = normalize_spdx(meta.get("spdx"))
+        if not cands or not all(c in osi for c in cands):
             drop("license_not_osi_allowlisted")
+            continue
+        family = license_family(cands[0])
+        if family not in LICENSE_SIGNATURES:
+            drop("license_signature_missing")  # allowlisted but cannot be confirmed at V-
             continue
         if meta.get("is_mirror") or not meta.get("github_maintained", True):
             drop("mirror_or_not_github_maintained")
@@ -171,7 +227,7 @@ def select(rows: list[dict], repos_meta: dict, repo_root: Path, cfg: dict) -> tu
             drop("not_single_parent")
             continue
         parent = parents[0]
-        if not license_at(repo, parent, meta["spdx"]):
+        if not license_at(repo, parent, family):
             drop("license_at_parent_unconfirmed")
             continue
         cwes = [int(c) for c in r.get("cwes", [])]
@@ -190,10 +246,16 @@ def select(rows: list[dict], repos_meta: dict, repo_root: Path, cfg: dict) -> tu
         if len(lang_files) > max_files:
             drop("tangled_too_many_files")
             continue
-        langs = sorted({language_of(p) for p in lang_files})
-        language = "typescript" if langs == ["typescript"] else langs[0]
+        per_lang: dict[str, int] = {}
+        for p in lang_files:
+            per_lang[language_of(p)] = per_lang.get(language_of(p), 0) + 1
+        langs = sorted(per_lang)
+        language = sorted(per_lang, key=lambda lg: (-per_lang[lg], lg))[0]
+        if len(langs) > 1:
+            counts["multi_language_selected"] = counts.get("multi_language_selected", 0) + 1
         out.append(Target(cve_id=cve, project=r["project"], repo=str(repo), fix=fix, parent=parent,
                           cwes=sorted(set(cwes)), published=str(r.get("published", "")),
-                          language=language, split=project_split(r["project"], seed, dev_fraction)))
+                          language=language, split=project_split(r["project"], seed, dev_fraction),
+                          languages=langs))
     counts["selected"] = len(out)
     return out, counts, held
