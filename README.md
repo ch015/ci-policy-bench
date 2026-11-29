@@ -1,6 +1,6 @@
 # ci-policy-bench
 
-> **상태: 설계 단계 (v0.1-rev2, 코드 없음).** 설계 전체는 [DESIGN.md](DESIGN.md)를 참조하세요. 독립 설계 검토를 반영했습니다(검토 기록은 저장소 밖에 별도 보관).
+> **상태: v0.1 부분 구현.** 파이프라인과 오프라인 합성 샘플은 동작합니다. 실제 CVE 데이터와 실제 도구로는 아직 실행하지 않았고, 따라서 **연구 결과는 아직 없습니다**. 설계 전체는 [DESIGN.md](DESIGN.md), 구현 현황은 [DESIGN.md §9.4](DESIGN.md#94-v01-구현-현황-2026-11-29)를 참조하세요.
 
 CI에 붙이는 보안 정적 분석 정책(어떤 규칙 세트를, 어떤 심각도부터, 어떤 범위로 PR 게이트에 걸 것인가)의 **탐지율, 오탐률, 개발자 마찰**을 공개 저장소와 CVE 수정 커밋으로 측정하는 재현 가능한 실증 연구 벤치마크입니다.
 
@@ -35,6 +35,61 @@ ci-policy-bench는 이런 선택이 **실제 CVE 탐지**와 **근거 없는 PR 
 
 정확한 정의와 수식은 [DESIGN.md §7](DESIGN.md#7-평가-지표-정의)에 있습니다.
 
+## 빠른 시작
+
+필요한 것: [uv](https://docs.astral.sh/uv/)(0.12.19에서 확인), git(2.39에서 확인), Python 3.12~3.14(없으면 `uv sync`가 받아 옵니다. 이때만 네트워크가 필요합니다). macOS(arm64)에서 Python 3.12와 3.14로 확인했고, CI는 Ubuntu에서 3.12·3.13·3.14를 돌립니다.
+
+```bash
+git clone https://github.com/ch015/ci-policy-bench.git
+cd ci-policy-bench
+uv sync --frozen                               # uv.lock 그대로 설치
+uv run pytest                                  # 로컬 fixture만 사용, 네트워크 없음
+uv run cpb run examples/sample/experiment.yaml # 합성 샘플: select → tools → score → report
+```
+
+샘플 실행은 `results/sample-recall-<id>/`에 `scores.json`, `report.md`, `manifest.json` 등을 씁니다. 같은 입력이면 `scores.json`과 `report.md`는 바이트 단위로 같습니다. 출력 일부:
+
+```
+| policy | n | Recall_loc | Recall_fix | RAR | Pers | Recall_fix^pre | chance Recall_loc | ...
+| `grep:all` | 7 | 85.7% [66.7%, 100.0%] | 71.4% [50.0%, 100.0%] | 14.3% [0.0%, 50.0%] | ... | 0.0% [0.0%, 0.0%] | 23.0% | ...
+| `syn-pattern:all` | 7 | 100.0% [100.0%, 100.0%] | 71.4% [50.0%, 100.0%] | 28.6% [0.0%, 50.0%] | ... | 57.1% [50.0%, 66.7%] | 34.4% | ...
+```
+
+**샘플은 합성입니다.** 저장소, `SYN-` 식별자, 두 도구(`syn-pattern`, `syn-flow`)의 SARIF는 모두 이 프로젝트가 만든 가짜이고, 실제 도구나 프로젝트에 대해 아무것도 말하지 않습니다. grep 기준선(B2)만 샘플 코드에 실제로 실행됩니다. 샘플에는 잔존 경고, 파일 이름 변경, 순수 삽입 수정, 시간 홀드아웃, 미러, 비OSI 라이선스, SAST 비적용 CWE, 규칙 테스트 누수 같은 경계 사례를 일부러 넣었습니다.
+
+## v0.1에서 되는 것과 안 되는 것
+
+| 된다 | 아직 안 된다 |
+|---|---|
+| diff hunk 줄 대응으로 잔존 판정, Recall_loc / Recall_fix / RAR / Pers (골든 테스트 G-1~G-8) | 실제 CVEfixes 데이터, 실제 Semgrep·CodeQL·Bandit로 실행한 결과 |
+| 치환 기준선(우연 수준), 프로젝트 클러스터 부트스트랩 CI, Bonferroni, McNemar(보조) | 사전 등록, G1 사람 검증(언어별 200건), 따라서 v0.1 DoD |
+| Recall_fix^pre(규칙 생성일), 픽스처 누수 표시(Semgrep형 규칙 저장소) | CodeQL 쿼리의 생성일과 테스트 누수 검사 |
+| H2, H4(탐지) 판정 출력 | H4의 언어별 계산(지금은 전체), H1·H3(v0.2 이후) |
+| SARIF 정규화: Semgrep(규칙 YAML 심각도), CodeQL, Bandit, gosec, 일반 | SARIF JSON 스키마 검증 |
+| 필터·프로젝트 단위 분할·홀드아웃 봉인, CVEfixes 허용 컬럼 ingest(합성 DB로 테스트) | 저장소 메타데이터(SPDX, 미러) 자동 수집. 지금은 손으로 쓴 파일을 씀 |
+| Python 함수 경계(`ast`) | JS/TS 함수 경계(func 기준이 line 기준으로 대체됨), tree-sitter |
+| Semgrep·CodeQL·Bandit 어댑터 코드 | 그 어댑터의 실제 실행 검증(명령 구성만 테스트), Opengrep·gosec 어댑터 |
+| 체크섬 확인 후 데이터셋 내려받기, 저장소 클론 | 컨테이너·네트워크 차단 실행, 실행 캐시, 도구 비결정성 측정 |
+| — | 오탐(RQ2), 마찰(RQ3), 정책 경계(RQ4), 합성-실제 일치(RQ5) |
+
+## 실제 데이터로 실행하려면 (검증 전)
+
+`experiments/v0.1-recall.yaml` 머리말에 순서가 있습니다. 요약하면 다음과 같습니다. 이 경로는 아직 끝까지 실행해 보지 않았습니다.
+
+```bash
+cpb fetch dataset --spec specs/datasets/cvefixes-1.0.8.yaml --dest data/cvefixes   # 12.7 GB, md5 확인
+# 압축을 풀고
+cpb ingest cvefixes --db <CVEfixes.db> --out data/cvefixes/dataset.jsonl          # 코드·작성자 정보 제거
+# data/repos.yaml 작성(SPDX, 미러 여부, 로컬 디렉터리) — v0.1은 수동
+cpb fetch repos --dataset data/cvefixes/dataset.jsonl --dest data/repos
+cpb fetch dataset --spec specs/datasets/cwe-4.21.yaml --dest data/cwe
+cpb run experiments/v0.1-recall.yaml          # 또는 --stage select / --stage tools, 이어서
+cpb score results/<run_id>
+cpb report results/<run_id>
+```
+
+Semgrep CE, Bandit(`bandit[sarif]`), CodeQL CLI는 사용자가 직접 설치합니다. CodeQL은 GitHub CodeQL 약관에 동의한 뒤 내려받아야 합니다. 시간 홀드아웃 솔트는 `.env_template`을 참고해 `CPB_HOLDOUT_SALT`로 넘깁니다(`.env`는 커밋하지 않습니다).
+
 ## 대상 (계획)
 
 - **도구**: Semgrep CE / Opengrep 엔진, CodeQL CLI(표준 쿼리 스위트), Bandit, gosec, 단순 grep 기준선
@@ -55,7 +110,7 @@ ci-policy-bench는 이런 선택이 **실제 CVE 탐지**와 **근거 없는 PR 
 
 ## 서드파티 라이선스 주의
 
-이 저장소의 코드와 문서는 MIT입니다. 단, 이 벤치마크가 사용하는 외부 구성 요소는 각자의 조건을 따릅니다. 예:
+이 저장소의 코드와 문서는 MIT입니다(제3자 자료 고지는 [NOTICE](NOTICE)). 단, 이 벤치마크가 사용하는 외부 구성 요소는 각자의 조건을 따릅니다. 예:
 
 - Semgrep 규칙(`semgrep/semgrep-rules`, 2024-12-13 이후): Semgrep Rules License v1.0 (배포 금지, 내부 사업 목적 사용)
 - Semgrep 규칙 2024-12-13 직전 스냅샷, Opengrep 규칙(`opengrep/opengrep-rules`, archived): LGPL-2.1 + Commons Clause v1.0
@@ -71,7 +126,7 @@ ci-policy-bench는 이런 선택이 **실제 CVE 탐지**와 **근거 없는 PR 
 | 버전 | 내용 |
 |---|---|
 | v0.0 | 규모 산정(필터 후 표본 수, 스냅샷당 비용), 예산 상한, Semgrep·GitHub 사용 문의, 시간 홀드아웃 봉인 |
-| v0.1 | CVEfixes 기반 RQ1 파일럿(Python, JS/TS), Semgrep/CodeQL/Bandit/grep 기준선, 잔존 판정과 우연 수준, 규칙 선행 재현율, 사전 등록, 재현 파이프라인 |
+| v0.1 (진행 중) | CVEfixes 기반 RQ1 파일럿(Python, JS/TS), Semgrep/CodeQL/Bandit/grep 기준선, 잔존 판정과 우연 수준, 규칙 선행 재현율, 사전 등록, 재현 파이프라인. 파이프라인과 합성 샘플 완료, 실데이터·사전 등록 미완 |
 | v0.2 | 오탐: OWASP Benchmark(H1 Python), 수정 후 잔존 경고, 맹검 판정 표본, Opengrep 엔진 |
 | v0.3 | 마찰: PR 재생, CI Overhead(정책별 실제 구성), 억제 주석 채굴, Java(H1 Java) |
 | v0.4 | 정책 공간 전체와 파레토 분석, diff 스캔 마찰, Go, 판정자 간 일치도 |
@@ -79,24 +134,9 @@ ci-policy-bench는 이런 선택이 **실제 CVE 탐지**와 **근거 없는 PR 
 | v0.6~0.9 | 외부 도구 어댑터, 보고서 도구, 지표 동결 |
 | v1.0 | `ci-policy-bench-1.0` 사양 동결, 기준 결과와 기술 보고서 공개 |
 
-## 사용법
-
-아직 코드가 없습니다. v0.1에서 다음과 같은 형태를 목표로 합니다(계획).
-
-```bash
-# 한 번에: select → run → score → report 를 차례로 실행 (v0.1 DoD)
-cpb run     experiments/v0.1-recall.yaml
-
-# 단계별 실행(같은 결과)
-cpb select  experiments/v0.1-recall.yaml   # CVE 정답 선택, 필터, 분할
-cpb run     experiments/v0.1-recall.yaml --stage tools   # 컨테이너에서 도구 실행 → SARIF
-cpb score   results/<run_id>               # 지표 계산 + 부트스트랩 CI
-cpb report  results/<run_id>               # Markdown/HTML 보고서
-```
-
 ## 기여
 
-설계 단계의 피드백(지표 정의, 정답 구성, 선행 연구 제보)을 환영합니다. 기여 가이드(CONTRIBUTING.md)는 v0.1에서 추가합니다. 기여물은 공개 자료와 일반 지식에만 기반해야 하며, 소속 조직의 비공개 정책이나 코드를 포함하면 안 됩니다.
+지표 정의, 정답 구성, 선행 연구 제보를 환영합니다. [CONTRIBUTING.md](CONTRIBUTING.md)를 참고하세요. 기여물은 공개 자료와 일반 지식에만 기반해야 하며, 소속 조직의 비공개 정책이나 코드를 포함하면 안 됩니다.
 
 ## 라이선스
 

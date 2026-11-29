@@ -1,6 +1,6 @@
 # ci-policy-bench 설계 문서 (DESIGN.md)
 
-- 상태: **초안 v0.1-rev2 (코드 없음)**. 독립 검토 반영본에 사실 확인 보강(§14.5, §14.6)과 비용 추정(§10.5)을 더했다.
+- 상태: **v0.1 부분 구현**. 설계는 rev2(독립 검토 반영 + 사실 확인 보강 §14.5·§14.6 + 비용 추정 §10.5)이고, v0.1 범위 중 구현된 것과 안 된 것은 §9.4에 적는다. 실제 데이터 실행과 사전 등록은 아직 하지 않았다.
 - 작성일: 2026-11-29 (개정: 2026-11-29 rev1, 같은 날 rev2)
 - 라이선스: MIT (본 저장소의 코드와 문서. 외부 도구, 규칙, 데이터셋, 분석 대상 저장소는 각자의 라이선스와 약관을 따른다. §4 참조)
 
@@ -487,7 +487,7 @@ V⁻와 V⁺, base와 head 사이에서 "같은 경고"를 판정하는 방법�
          runner (컨테이너, 네트워크 차단, 타임아웃)
            ├─ checkout (git, 고정 SHA)
            ├─ tool adapters: semgrep | opengrep | codeql | bandit | gosec | grep-baseline
-           └─▶ SARIF (원본, 로컬) ──▶ normalize ──▶ alerts.parquet (코드 조각 제거)
+           └─▶ SARIF (원본, 로컬) ──▶ normalize ──▶ alerts.jsonl (코드 조각 제거, v0.1은 Parquet 대신 JSONL)
                                                         │
                                        ┌────────────────┼──────────────────┐
                                        ▼                ▼                  ▼
@@ -516,7 +516,33 @@ Policy.filter(alerts: Table, ctx) -> Table     # 재실행 없이 사후 필터
 
 - 새 도구(또는 v1.0 이후 LLM 탐지기)는 `ToolAdapter`만 구현하면 같은 지표로 평가된다. 출력은 반드시 SARIF 2.1.0이어야 한다.
 
-### 9.3 디렉터리 구조 (계획)
+### 9.3 디렉터리 구조
+
+**v0.1에 실제로 있는 구조**:
+
+```
+ci-policy-bench/
+├── DESIGN.md  README.md  LICENSE  NOTICE  CONTRIBUTING.md
+├── pyproject.toml  uv.lock  .python-version  .env_template  .gitignore
+├── .github/workflows/ci.yml      # 비밀값 없는 job만: 잠금 설치, 테스트, 샘플 실행, 결정론 비교
+├── src/ci_policy_bench/
+│   ├── cli.py                    # cpb select|run|score|report|ingest|fetch|fixtures
+│   ├── pipeline.py  config.py    # 단계 실행, 실행 매니페스트, 내용 주소 run_id
+│   ├── targets.py                # ingest(CVEfixes 허용 컬럼), 필터, 분할, 홀드아웃 봉인
+│   ├── diffmap.py                # diff hunk 줄 대응 map_c
+│   ├── functions.py              # 함수 경계(Python ast)
+│   ├── snapshot.py               # 커밋 색인, 체크아웃(git archive)
+│   ├── matching.py               # L_c, loc/loc⁺, 잔존 판정
+│   ├── cwe.py  sarif.py  policy.py  provenance.py  fixtures.py  fetch.py  report.py
+│   ├── tools/                    # grep(B2), recorded(SARIF 재생), semgrep, codeql, bandit
+│   └── scoring/                  # recall.py, baseline.py(B1), stats.py(부트스트랩, McNemar)
+├── specs/                        # cwe/, spdx/, grep-baseline/, datasets/, tools.lock.yaml
+├── experiments/v0.1-recall.yaml  # 실제 데이터용(오프라인 실행 불가)
+├── examples/sample/              # 합성 저장소 레시피, 합성 데이터셋, 합성 도구 2개의 기록 SARIF
+└── tests/                        # 단위 테스트 + 골든 테스트 G-1~G-8 + 샘플 종단 테스트
+```
+
+**목표 구조(계획, v1.0까지)**:
 
 ```
 ci-policy-bench/
@@ -563,26 +589,53 @@ ci-policy-bench/
 └── results/     (gitignore; 공개 결과는 releases/로 승격, 코드 조각 제거 확인 후)
 ```
 
+### 9.4 v0.1 구현 현황 (2026-11-29)
+
+구현과 설계가 다른 곳은 **설계와 다름**으로 표시한다. 테스트는 로컬 fixture만 쓴다(`uv run pytest`, 73개).
+
+| 설계 항목 | 상태 | 비고 |
+|---|---|---|
+| 줄 대응 map_c(§6.1-3), L_c, loc/loc⁺, 잔존 판정(§7.1) | 구현 | `git diff -M --unified=0`. 골든 테스트 G-1~G-8 통과 |
+| Recall_loc / Recall_fix / RAR / Pers, 항등식 | 구현 | 항등식을 샘플 종단 테스트로 검사 |
+| Recall_fix^pre(규칙 생성일) | 부분 | Semgrep형 규칙 저장소(규칙 YAML의 첫 추가 커밋, `--follow`)와 수기 날짜 파일. CodeQL `.ql` 생성일 계산과 "100건 사람 확인"은 미구현 |
+| 픽스처 누수 표시 | 부분 | Semgrep형 테스트 파일(같은 이름, 다른 확장자)만. CodeQL `ql/test` 검사는 미구현 |
+| 치환 기준선 B1 | 구현 | line·func는 파일 내, file은 파일 간(줄 수 비례). 마찰 쪽 B1은 v0.3 |
+| 클러스터 부트스트랩, Bonferroni, McNemar(보조) | 구현 | 같은 재표본을 모든 정책에 써서 쌍체 비교 |
+| H2, H4(탐지) 판정 | 부분 | **설계와 다름**: H4는 언어별(F-H4, m=2)이 아니라 test 전체로 계산 |
+| 9개 민감도 조합, 프로젝트 가중 재현율, 언어별 분해 | 구현 | CWE별 분해는 미구현 |
+| 실패 처리(미탐 처리 / 제외) | 구현 | 상태 `ok`·`fail`·`timeout`·`na`(언어 미지원) |
+| SARIF 정규화 | 구현 | semgrep(규칙 YAML 심각도), codeql(security-severity), bandit, gosec, generic. **설계와 다름**: SARIF JSON 스키마 검증은 하지 않고 구조만 확인한다. 소스 억제(`suppressions`)가 있는 결과는 버린다 |
+| 함수 경계 | 부분 | **설계와 다름**: tree-sitter 대신 Python 표준 `ast`. JS/TS는 함수 경계가 없어 func 기준이 line 기준으로 대체되고, 보고서에 `func_fallback` 수로 나온다 |
+| ingest(허용 컬럼), 이메일 검사 | 구현 | 합성 SQLite로 검사. 실제 CVEfixes 덤프로는 아직 실행하지 않았다 |
+| 필터(§6.1-2), 프로젝트 단위 분할, 홀드아웃 봉인 | 부분 | 저장소 메타데이터(SPDX, 미러 여부)는 **수기 파일**이다(GitHub 수집 미구현). V⁻ 라이선스는 LICENSE 파일의 문구 서명으로 5종(MIT, Apache-2.0, BSD-2/3, ISC)만 확인하고, 그 밖의 SPDX는 "확인 안 됨"으로 탈락한다. 봉인 해시는 작업 디렉터리에 쓰고 `specs/holdout/`으로 자동 복사하지 않는다 |
+| 도구 어댑터 | 부분 | grep(B2, 실제 실행), recorded(SARIF 재생), semgrep, codeql, bandit. **semgrep·codeql·bandit 어댑터는 명령 구성만 테스트했고 실제 도구로 실행 검증하지 않았다.** Opengrep·gosec 어댑터는 v0.2·v0.4 |
+| 컨테이너, 네트워크 차단 실행(§10.3) | 미구현 | **설계와 다름**: v0.1은 호스트에서 도구를 실행한다 |
+| 실행 캐시, 도구 비결정성 3회 측정(§10.4) | 미구현 | |
+| 실행 매니페스트, 결정론 | 구현 | `scores.json`·`report.md`는 같은 입력에서 바이트 단위로 같다(테스트와 CI). run_id는 출력 위치와 무관한 내용 주소 |
+| 표 형식 | 다름 | **설계와 다름**: Parquet/DuckDB 대신 JSON/JSONL. 런타임 의존성은 PyYAML 하나 |
+| 데이터셋 내려받기, 저장소 클론 | 구현 | 체크섬(sha256/md5) 확인 후에만 파일을 둔다. 테스트는 `file://`과 로컬 저장소로만 한다 |
+| 사전 등록, G1 사람 검증 200건, test 세트 실제 실행 | 미실행 | v0.1 DoD는 아직 충족하지 않았다 |
+
 ## 10. 언어, 의존성과 재현성
 
 ### 10.1 언어 선택 근거
 
-**주 언어: Python 3.12+**
+**주 언어: Python 3.12+** (v0.1 지원 범위 3.12~3.14, `pyproject.toml`의 `>=3.12,<3.15`. 로컬에서 3.12와 3.14로 테스트했고, CI 매트릭스는 3.12·3.13·3.14다)
 
 | 근거 | 설명 |
 |---|---|
 | 오케스트레이션 성격 | 분석은 외부 도구(Semgrep/Opengrep/CodeQL CLI)가 하고, 이 프로젝트는 실행 관리, SARIF 처리, 통계를 한다. 처리량보다 표현력과 데이터 처리 생태계가 중요하다 |
 | 데이터셋 접근 | CVEfixes와 MoreFixes가 SQL 덤프/SQLite와 Python 수집 코드로 배포된다 ✅(README). 같은 언어에서 읽기가 가장 단순하다 |
-| 분석과 통계 | DuckDB/Polars(표 처리), SciPy/statsmodels(검정), 부트스트랩을 한 언어에서 처리 ⚠️ 각 라이브러리 라이선스는 lock 시점에 확인 |
+| 분석과 통계 | 부트스트랩과 정확 검정을 한 언어에서 처리한다. v0.1은 표준 라이브러리로 구현했다(§9.4). 규모가 커져 DuckDB/Polars나 SciPy를 도입하면 그 시점에 라이선스를 확인하고 lock에 고정한다 |
 | 기여 장벽 | 보안 연구자에게 익숙하다(일반 지식) |
 | Bandit | Bandit 자체가 Python 패키지다 ✅ |
 
 **의존성 원칙**
 
 - 런타임 의존성을 최소로 한다. git은 라이브러리 대신 **git CLI**를 subprocess로 쓴다(동작이 명확하고 버전 고정이 쉽다).
-- SARIF는 JSON 스키마(Errata 01 스키마 ✅)로 검증하고 직접 파싱한다. `sarif-om`(MIT ✅)은 마지막 갱신이 2024년이라 필수 의존성으로 두지 않는다.
+- SARIF는 직접 파싱한다. JSON 스키마(Errata 01 스키마 ✅) 검증은 계획이며 v0.1은 구조 확인만 한다(§9.4). `sarif-om`(MIT ✅)은 마지막 갱신이 2024년이라 필수 의존성으로 두지 않는다.
 - 함수 경계 계산: tree-sitter와 언어 문법 패키지 후보(모두 MIT ✅. `py-tree-sitter` 최신 v0.27.0, 2026-11-23 ✅). Python 바인딩과 문법 패키지의 호환 버전은 도입 시 lock으로 고정한다.
-- 모든 Python 의존성은 `uv.lock`으로 고정한다. 의존성 라이선스는 CI에서 자동 점검하고 카피레프트 의존성은 import하지 않는다.
+- 모든 Python 의존성은 `uv.lock`으로 고정한다. 카피레프트 의존성은 import하지 않는다. v0.1의 의존성 라이선스는 PyPI 메타데이터로 손으로 확인해 NOTICE에 적었다(자동 점검 CI는 미구현).
 
 검토했지만 고르지 않은 대안: **Go**(배포는 쉽지만 통계와 데이터 처리 생태계가 약함), **Rust**(성능 이점이 병목과 무관함).
 
@@ -732,6 +785,9 @@ ci-policy-bench/
 - **DoD**: 규모 산정 보고서(필터 단계별 수, 스냅샷당 비용 분포, 총 예산 추정)와 확정된 예산 상한, 문의 발송 기록이 있다.
 
 ### v0.1: 기반과 RQ1 파일럿 (Python, JS/TS)
+
+> **진행 상태(2026-11-29)**: 파이프라인 코드와 오프라인 합성 샘플은 동작한다. 실제 데이터 실행, 사전 등록, G1 사람 검증, 컨테이너는 아직이다. 항목별 상태는 §9.4.
+
 - 문헌 조사 정리, 미확인 항목(§14) 중 v0.1 범위 해소.
 - 필터, 수정 위치 L과 줄 대응 map, dev/test 분할(프로젝트 단위). 사람 검증 표본(언어별 200건, 도구 실행 전).
 - 도구 어댑터: Semgrep CE + semgrep 규칙(§4.5-2 경로에 따른 SHA), CodeQL(default, security-extended), Bandit, grep 기준선(B2).
