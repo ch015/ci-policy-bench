@@ -52,6 +52,8 @@ CI에 붙이는 보안 정적 분석 규칙(Semgrep/Opengrep 규칙, CodeQL 쿼�
 | **H4 조합 이득** | 서로 다른 엔진(패턴 기반 Semgrep, 데이터 흐름 기반 CodeQL)의 합집합은 단일 도구보다 탐지가 의미 있게 높다 | ΔRecall_union(§7.4)의 CI 하한 > 0.05 | CI 상한 < 0.05 | v0.1(탐지만), v0.4(마찰 동반) |
 | **H5 diff 스캔** | diff 범위 스캔은 PR당 경고를 크게 줄이면서 도입 시점 탐지를 거의 유지한다 | **보류**: 취약점 도입 커밋(VCC) 정답 소스를 정할 때까지 판정 규칙을 등록하지 않는다(§6.6, §12) | — | VCC 소스 확정 후(v0.4 이후) |
 
+- **판정 전 조건(등록 전 변경, 2026-11-29, 구현 검토 M-09)**: 퍼센타일 클러스터 부트스트랩은 비율이 0이나 1에 있거나 클러스터가 적으면 폭이 0인 구간을 낸다. 이런 구간을 그대로 "기각"으로 바꾸지 않도록, 다음 중 하나라도 해당하면 판정을 **결론 없음**으로 둔다. (a) 해당 지표의 분모가 30 미만(H2는 Recall_loc에 잡힌 CVE 수, H4는 두 정책이 모두 정상 실행된 CVE 수). (b) 프로젝트 군집이 10개 미만. (c) 정의된 부트스트랩 복제가 95% 미만. (d) 구간 폭이 0. 군집을 무시한 Clopper-Pearson 정확 구간을 함께 보고해 경계 사례를 점검한다(판정에는 쓰지 않는다). 사전 등록 전이므로 이 조건은 등록 문서에 포함한다.
+- **H4의 비교 집합**: 두 정책과 그 합집합을 **세 정책이 모두 정상 실행된 CVE**에서만 비교한다. 실패가 한쪽에만 있으면 ΔRecall_union이 한쪽으로 치우치기 때문이다(구현 검토 m-06). 제외한 CVE 수를 보고한다.
 - **H1의 분석 단위**: 정책 수십 개는 같은 실행을 사후 필터로 만든 중첩 집합이라 서로 독립이 아니다. 그래서 H1은 정책이 아니라 **(도구·스위트, CWE 범주) 셀**을 단위로 쓴다. 도구·스위트는 중첩되지 않는 단위로 사전에 고정한다(`semgrep-rules`, `codeql:security-extended`, `bandit`, `grep-baseline`. `codeql:default`는 security-extended의 부분 집합이라 제외). CWE 범주는 OWASP Benchmark 범주와 G1의 CWE가 둘 다 있는 것만 쓴다. 셀마다 x = OWASP 범주 Youden J, y = 해당 CWE의 Recall_fix다. ρ의 CI는 CVE와 테스트 케이스를 동시에 재표본해 구한다. 셀 수가 12개 미만이면 결론 없음으로 처리한다.
 - **H2의 의미**: Recall_fix ≤ Recall_loc은 정의상 항상 성립한다. 그래서 H2는 "차이가 있다"가 아니라 **"잔존 비율이 10%를 넘는다"**는 크기 가설로 둔다. 10%라는 경계는 "탐지로 집계한 경고 10건 중 1건 이상이 수정과 무관한 경고"를 실무적으로 의미 있는 수준으로 본 사전 선택이다. 근거가 약하다는 점을 인정하고, 경계값 5%와 20%의 결과도 함께 보고한다.
 - **H3과 H4의 경계값**(50%, 10%p, 5%p)도 같은 성격의 사전 선택이다. 결과 표에는 경계값과 무관하게 효과 크기와 CI를 그대로 싣는다.
@@ -240,7 +242,7 @@ G3  마찰 정답: PR 재생 표본 + 경고 표본의 사람 판정(TP / FP / �
    - 판정자는 도구 결과를 보지 않은 상태에서 판정한다(G1 검증은 도구 실행 전에 끝낸다).
    - 검증 결과로 자동 필터의 정밀도 v̂를 추정하고 보고한다. 선행 연구가 같은 계열 데이터셋(CVEfixes 포함)의 레이블 잡음을 보고했기 때문이다(§5.2).
 5. **분할**: `dev`(규칙 매칭 로직과 CWE 대응표 조정용, 20%)와 `test`(보고용, 80%)로 나눈다. 프로젝트 단위로 나눠 같은 저장소가 양쪽에 들어가지 않게 한다. 사람 검증 표본은 test에서 뽑는다.
-6. **시간 홀드아웃(봉인)**: v1.0 이후 LLM 탐지기 평가와 규칙 누수 점검을 위해, MoreFixes 2026-06-20 덤프와 GHSA에서 **공개일이 2026-01-01 이후인 CVE**를 v0.1 착수 시점에 분리한다. 이 집합은 개발과 보고에 쓰지 않는다. 공개 저장소에는 CVE ID의 솔트 해시 목록만 커밋해 봉인 시점을 증명한다(솔트는 공개 시점까지 비공개). LLM은 각 모델의 학습 컷오프 이후 공개된 부분집합으로만 평가한다는 원칙을 미리 적어 둔다. 참고로 CVEfixes v1.0.8은 2024-07-23까지의 CVE만 담는다 ✅.
+6. **시간 홀드아웃(봉인)**: (v0.1 구현 상태: 봉인 **메커니즘**만 있다. 입력 데이터셋 안에서 공개일로 나누므로 CVEfixes v1.0.8만 쓰면 봉인 대상은 0건이다. MoreFixes·GHSA를 봉인 대상 소스로 읽는 부분은 미구현이다. 구현 검토 m-12.) v1.0 이후 LLM 탐지기 평가와 규칙 누수 점검을 위해, MoreFixes 2026-06-20 덤프와 GHSA에서 **공개일이 2026-01-01 이후인 CVE**를 v0.1 착수 시점에 분리한다. 이 집합은 개발과 보고에 쓰지 않는다. 공개 저장소에는 CVE ID의 솔트 해시 목록만 커밋해 봉인 시점을 증명한다(솔트는 공개 시점까지 비공개). LLM은 각 모델의 학습 컷오프 이후 공개된 부분집합으로만 평가한다는 원칙을 미리 적어 둔다. 참고로 CVEfixes v1.0.8은 2024-07-23까지의 CVE만 담는다 ✅.
 
 ### 6.2 G2: 합성 정답
 
@@ -316,6 +318,7 @@ G3  마찰 정답: PR 재생 표본 + 경고 표본의 사람 판정(TP / FP / �
 - **우연 수준 대비 초과 재현율**: Excess_loc(π) = Recall_loc(π) − E[Recall_loc^perm(π)]. E[·]는 치환 기준선 B1(§8.3)의 기대값이다. 모든 Recall 표에 우연 수준을 함께 싣는다.
 - **규칙 선행 재현율(누수 통제, 공동 1차)**: 경고 a마다 규칙 생성일 born(a)를 붙인다. born(a)는 규칙 파일(Semgrep YAML, CodeQL `.ql`)이 규칙 저장소에 처음 추가된 커밋 날짜다(`git log --follow --diff-filter=A`). CVE 공개일 pub(c)(NVD/GHSA)와 비교한다.
   - Det_fix^pre(π, c)는 born(a) < pub(c)인 경고 a만으로 계산한 Det_fix다. **Recall_fix^pre**를 Recall_fix와 함께 **공동 1차 지표**로 보고한다.
+  - **생성일·공개일 미상**: 매칭된 경고의 born이나 CVE의 pub를 모르면 그 CVE는 "미탐"이 아니라 **미상**이다. 미상이 하나라도 있으면 Recall_fix^pre 점추정을 "측정 불가"로 두고, 미상을 미탐으로 본 하한과 탐지로 본 상한, 미상 CVE 수를 보고한다(구현 검토 M-07). Semgrep 규칙 ID는 `--no-rewrite-rule-ids`로 규칙 파일의 ID 그대로 받고, 접두사가 붙은 ID는 알려진 ID로 되돌려 born·누수·심각도가 같은 키를 쓰게 한다(구현 검토 M-06).
   - **픽스처 누수 표시**: 규칙의 테스트 파일(Semgrep: 규칙 YAML과 **같은 디렉터리의 같은 이름, 다른 확장자** 파일. 예 `python/lang/security/audit/conn_recv.yaml` ↔ `conn_recv.py` ✅. CodeQL: `<lang>/ql/test/` 아래 `query-tests`, `library-tests`, `experimental` 등 ✅)에 (i) 해당 CVE ID 문자열이 있거나, (ii) 대상 저장소 이름이 있거나, (iii) V⁻의 L_c 코드와 정규화 후 연속 3줄 이상 일치하는 부분이 있으면 그 탐지를 `fixture-leak`으로 표시한다. 표시된 탐지를 뺀 재현율도 보고한다.
   - 규칙 파일이 이동·분할되면 생성일이 잘못될 수 있다. 표본 100건을 사람이 확인해 오류율을 보고한다.
 - CWE별, 언어별, 프로젝트별로 분해한다. 프로젝트 하나가 CVE를 많이 가지면 지표를 지배하므로 **프로젝트 가중 재현율**(프로젝트별 재현율의 평균)을 함께 보고한다.
@@ -437,7 +440,7 @@ E0 (v0.0)      규모 산정 파일럿(§13 v0.0)
 | 축 | 값 |
 |---|---|
 | 도구/규칙 세트 | `semgrep:all@<sha>`(고정 SHA의 언어 디렉터리 전체. §4.5-2에 따라 현행 또는 2024-12 스냅샷), `codeql:default`, `codeql:security-extended`, `codeql:security-and-quality`, `bandit:all`, `grep-baseline`, (v0.2) `opengrep-engine:all@0f5a85ce`. 공식 레지스트리 팩(`p/default` 등)은 서버에서 받아야 해 재현성이 낮으므로 쓰지 않는다. 기본 팩을 흉내 내야 하면 특정 날짜의 팩 규칙 ID 목록을 받아 고정한다(v0.4 선택) |
-| 심각도 임계값 | 공통 4등급 **low / medium / high / critical** 기준 all / ≥ medium / ≥ high / ≥ critical. 대응표(`specs/severity-map.yaml`)는 아래 |
+| 심각도 임계값 | 공통 4등급 **low / medium / high / critical** 기준 all / ≥ medium / ≥ high / ≥ critical. 대응표는 아래(구현은 `src/ci_policy_bench/sarif.py`에 있다. 별도 `specs/severity-map.yaml` 파일은 두지 않았다) |
 | 신뢰도 필터 | 없음 / 규칙 메타데이터의 confidence ≥ medium(지원하는 도구만) |
 | 스캔 범위 | full / diff |
 | 조합 | 단일 / 두 도구 합집합 / 전체 합집합 |
@@ -573,7 +576,7 @@ ci-policy-bench/
 │   ├── spdx/                  # 고정 SPDX License List 버전 + OSI 허용 목록
 │   ├── prereg/                # 사전 등록 사본(가설, 판정 규칙, family, 표본 크기) + 등록 URL
 │   ├── holdout/               # 시간 홀드아웃 CVE ID 솔트 해시 목록(봉인)
-│   ├── severity-map.yaml      # 도구별 심각도 → 공통 3단계
+│   ├── severity-map.yaml      # 도구별 심각도 → 공통 4등급 (v0.1은 sarif.py에 내장)
 │   ├── policies/*.yaml        # 정책 공간 Π
 │   ├── grep-baseline/*.yaml   # B2 패턴(본 프로젝트 저작물, MIT)
 │   └── splits/{dev,test}.txt  # CVE/프로젝트 식별자
@@ -589,29 +592,32 @@ ci-policy-bench/
 └── results/     (gitignore; 공개 결과는 releases/로 승격, 코드 조각 제거 확인 후)
 ```
 
-### 9.4 v0.1 구현 현황 (2026-11-29)
+### 9.4 v0.1 구현 현황 (2026-11-29, 구현 검토 반영)
 
-구현과 설계가 다른 곳은 **설계와 다름**으로 표시한다. 테스트는 로컬 fixture만 쓴다(`uv run pytest`, 73개).
+구현과 설계가 다른 곳은 **설계와 다름**으로 표시한다. 테스트는 로컬 fixture만 쓴다(`uv run pytest`). 외부 도구는 테스트에서 가짜 스크립트로 대신한다.
 
 | 설계 항목 | 상태 | 비고 |
 |---|---|---|
-| 줄 대응 map_c(§6.1-3), L_c, loc/loc⁺, 잔존 판정(§7.1) | 구현 | `git diff -M --unified=0`. 골든 테스트 G-1~G-8 통과 |
+| 줄 대응 map_c(§6.1-3), L_c, loc/loc⁺, 잔존 판정(§7.1) | 구현 | `git diff -M --unified=0`. hunk 본문의 `-- `·`++ `로 시작하는 줄을 파일 머리로 오인하던 문제를 고쳤다(M-01). 골든 테스트 G-1~G-8 통과 |
 | Recall_loc / Recall_fix / RAR / Pers, 항등식 | 구현 | 항등식을 샘플 종단 테스트로 검사 |
-| Recall_fix^pre(규칙 생성일) | 부분 | Semgrep형 규칙 저장소(규칙 YAML의 첫 추가 커밋, `--follow`)와 수기 날짜 파일. CodeQL `.ql` 생성일 계산과 "100건 사람 확인"은 미구현 |
+| Recall_fix^pre(규칙 생성일) | 부분 | Semgrep형 규칙 저장소(규칙 YAML의 첫 추가 커밋, `--follow`)와 수기 날짜 파일. 미상은 "측정 불가"와 하한·상한으로 보고(M-07). CodeQL `.ql` 생성일 계산과 "100건 사람 확인"은 미구현 |
 | 픽스처 누수 표시 | 부분 | Semgrep형 테스트 파일(같은 이름, 다른 확장자)만. CodeQL `ql/test` 검사는 미구현 |
-| 치환 기준선 B1 | 구현 | line·func는 파일 내, file은 파일 간(줄 수 비례). 마찰 쪽 B1은 v0.3 |
-| 클러스터 부트스트랩, Bonferroni, McNemar(보조) | 구현 | 같은 재표본을 모든 정책에 써서 쌍체 비교 |
-| H2, H4(탐지) 판정 | 부분 | **설계와 다름**: H4는 언어별(F-H4, m=2)이 아니라 test 전체로 계산 |
-| 9개 민감도 조합, 프로젝트 가중 재현율, 언어별 분해 | 구현 | CWE별 분해는 미구현 |
-| 실패 처리(미탐 처리 / 제외) | 구현 | 상태 `ok`·`fail`·`timeout`·`na`(언어 미지원) |
-| SARIF 정규화 | 구현 | semgrep(규칙 YAML 심각도), codeql(security-severity), bandit, gosec, generic. **설계와 다름**: SARIF JSON 스키마 검증은 하지 않고 구조만 확인한다. 소스 억제(`suppressions`)가 있는 결과는 버린다 |
-| 함수 경계 | 부분 | **설계와 다름**: tree-sitter 대신 Python 표준 `ast`. JS/TS는 함수 경계가 없어 func 기준이 line 기준으로 대체되고, 보고서에 `func_fallback` 수로 나온다 |
+| 치환 기준선 B1 | 구현 | line·func는 파일 내, file은 파일 간(줄 수 비례). 실제 Recall과 같은 ±k를 쓴다(m-05). 마찰 쪽 B1은 v0.3 |
+| 클러스터 부트스트랩, Bonferroni, McNemar(보조), Clopper-Pearson(점검용) | 구현 | 같은 재표본을 모든 정책에 써서 쌍체 비교 |
+| H2, H4(탐지) 판정 | 부분 | 판정 전 조건(§2.2, M-09) 구현. H4는 두 정책이 모두 정상 실행된 CVE만 쓴다(m-06). **설계와 다름**: H4는 언어별(F-H4, m=2)이 아니라 test 전체로 계산 |
+| 9개 민감도 조합, 프로젝트 가중 재현율, 언어별 분해 | 구현 | CWE별 분해는 미구현. 여러 언어를 고친 CVE는 언어 집합을 저장하고 어느 한 언어라도 지원하는 도구를 실행한다(m-08). 언어별 분해는 변경 파일이 가장 많은 언어 기준 |
+| 실패 처리(미탐 처리 / 제외) | 구현 | 상태 `ok`·`fail`·`timeout`·`na`(언어 미지원). 합집합 정책은 모든 구성 도구가 실패할 때만 실패이고, 일부 실패는 `partial`로 센다(m-06) |
+| SARIF 정규화 | 구현 | semgrep(규칙 YAML 심각도), codeql(security-severity), bandit, gosec, generic. `tool.extensions`의 규칙도 찾는다(m-10, 실제 CodeQL 출력으로는 미확인). 상대 URI도 퍼센트 디코딩한다(m-02). **설계와 다름**: SARIF JSON 스키마 검증은 하지 않고 구조만 확인한다. 소스 억제(`suppressions`)가 있는 결과는 버린다 |
+| 함수 경계 | 부분 | **설계와 다름**: tree-sitter 대신 Python 표준 `ast`. JS/TS는 함수 경계가 없어 func 기준이 line 기준으로 대체되고, 보고서에 `func_fallback` 수로 나온다. 줄 번호는 `\n`으로만 나눈다(m-01) |
 | ingest(허용 컬럼), 이메일 검사 | 구현 | 합성 SQLite로 검사. 실제 CVEfixes 덤프로는 아직 실행하지 않았다 |
-| 필터(§6.1-2), 프로젝트 단위 분할, 홀드아웃 봉인 | 부분 | 저장소 메타데이터(SPDX, 미러 여부)는 **수기 파일**이다(GitHub 수집 미구현). V⁻ 라이선스는 LICENSE 파일의 문구 서명으로 5종(MIT, Apache-2.0, BSD-2/3, ISC)만 확인하고, 그 밖의 SPDX는 "확인 안 됨"으로 탈락한다. 봉인 해시는 작업 디렉터리에 쓰고 `specs/holdout/`으로 자동 복사하지 않는다 |
-| 도구 어댑터 | 부분 | grep(B2, 실제 실행), recorded(SARIF 재생), semgrep, codeql, bandit. **semgrep·codeql·bandit 어댑터는 명령 구성만 테스트했고 실제 도구로 실행 검증하지 않았다.** Opengrep·gosec 어댑터는 v0.2·v0.4 |
+| 필터(§6.1-2), 프로젝트 단위 분할 | 부분 | 저장소 메타데이터(SPDX, 미러 여부)는 **수기 파일**이다(GitHub 수집 미구현). GitHub식 옛 SPDX ID(`GPL-2.0` 등)를 현행 ID로 바꾸고, 허용 목록 20개 전부에 V⁻ 라이선스 문구 서명을 두었다(SPDX 3.29.0 원문 15종으로 확인, M-08). 서명이 없는 허용 라이선스는 `license_signature_missing`으로 따로 집계한다. 공개일 없는 항목은 `no_published_date`(m-07) |
+| 시간 홀드아웃 봉인 | 부분 | 메커니즘만 구현. 봉인 대상 소스(MoreFixes·GHSA)는 미구현이라 CVEfixes만 쓰면 0건(§6.1-6, m-12). 봉인 해시는 작업 디렉터리에 쓰고 `specs/holdout/`으로 자동 복사하지 않는다 |
+| 도구 스냅샷 | 구현 | `git archive` 대신 트리의 blob을 직접 쓴다. 대상 저장소의 `.gitattributes`(`export-ignore`, `export-subst`)가 도구 입력을 바꾸지 못한다. 심볼릭 링크와 하위 모듈은 건너뛴다(M-02) |
+| 도구 어댑터 | 부분 | grep(B2, 실제 실행), recorded(SARIF 재생), semgrep, codeql, bandit. 실행 전에 이전 SARIF와 CodeQL DB를 지운다(M-03). Semgrep은 언어 디렉터리별 `--config`, `--metrics off`, `--disable-version-check`, `--no-rewrite-rule-ids`로 실행한다(M-11, m-09, M-06). **semgrep 어댑터는 가짜 스크립트로, codeql·bandit은 명령 구성만 테스트했다. 실제 도구로는 실행 검증하지 않았다.** "CE에서 실행된 규칙만 집계"(§8.1)는 미구현. Opengrep·gosec 어댑터는 v0.2·v0.4 |
+| 버전·규칙 고정(§10.2) | 부분 | 도구 버전은 **실행 전**에 정확 비교한다(부분 문자열 아님). 불일치하면 아무것도 쓰지 않고 멈춘다(M-04). Semgrep 규칙 checkout은 `rules_sha`와 HEAD·dirty 여부를 대조한다. CodeQL 스위트는 `pack@version:path`로 쿼리 팩 버전을 반드시 적어야 한다(M-05). `tools.lock.yaml`과 실험 설정의 자동 대조는 아직 없고, 매니페스트에 그 sha256을 기록한다 |
 | 컨테이너, 네트워크 차단 실행(§10.3) | 미구현 | **설계와 다름**: v0.1은 호스트에서 도구를 실행한다 |
 | 실행 캐시, 도구 비결정성 3회 측정(§10.4) | 미구현 | |
-| 실행 매니페스트, 결정론 | 구현 | `scores.json`·`report.md`는 같은 입력에서 바이트 단위로 같다(테스트와 CI). run_id는 출력 위치와 무관한 내용 주소 |
+| 실행 매니페스트, 결정론 | 구현 | `scores.json`·`report.md`는 같은 입력에서 바이트 단위로 같다(테스트와 CI). run_id는 설정, 대상, 코드 버전에 더해 **도구 내용 지문**(패턴·기록 SARIF 해시, 엔진 버전, 규칙 checkout HEAD, 날짜 파일 해시)을 해시한다(M-05). 매니페스트는 마지막에 쓰고, 채점은 매니페스트와 고정 버전을 다시 확인한다(M-04). 선택(select)은 입력 해시가 같을 때만 재사용한다(m-04). 보고서는 run 디렉터리에 복사한 `select.json`을 읽는다(m-03) |
 | 표 형식 | 다름 | **설계와 다름**: Parquet/DuckDB 대신 JSON/JSONL. 런타임 의존성은 PyYAML 하나 |
 | 데이터셋 내려받기, 저장소 클론 | 구현 | 체크섬(sha256/md5) 확인 후에만 파일을 둔다. 테스트는 `file://`과 로컬 저장소로만 한다 |
 | 사전 등록, G1 사람 검증 200건, test 세트 실제 실행 | 미실행 | v0.1 DoD는 아직 충족하지 않았다 |
@@ -657,6 +663,7 @@ ci-policy-bench/
 
 - 도구는 컨테이너 안에서 **네트워크를 끄고** 실행한다. 규칙과 쿼리 팩은 미리 내려받아 마운트한다. 도구가 원격으로 지표를 보내거나 규칙을 받는 일을 막고, 오프라인 재현성을 보장하기 위해서다.
 - 대상 저장소 코드는 신뢰하지 않는 입력으로 다룬다. v0.1~v0.2는 빌드가 필요 없는 언어만 쓴다. v0.3 Java에서 CodeQL이 빌드를 요구하면 빌드 스크립트가 실행되므로 별도 샌드박스(네트워크 차단, 읽기 전용 루트, 자원 제한)를 쓴다. CodeQL의 빌드 없는 추출 모드(`build-mode none`)는 Java를 지원한다 ✅(§14.1). 다만 `autobuild`와 추출 결과가 다를 수 있어 §8.1처럼 민감도 축으로 비교한다.
+- **CodeQL 쿼리 팩은 오프라인에서 쓸 수 있게 미리 고정한다**: `github/codeql-action` 릴리스 `codeql-bundle-v2.27.6`에 플랫폼별 번들(`codeql-bundle-osx64.tar.gz` 등)과 체크섬 파일이 있다 ✅. 태그 `codeql-cli/v2.27.6`의 쿼리 팩 버전은 `codeql/python-queries` 1.9.2, `codeql/javascript-queries` 2.5.2다 ✅. 실험 설정은 `pack@version:path` 형식(공식 문서의 query specifier `scope/name@range:path` ✅)으로 이 버전을 적는다. 번들 안에 이 팩이 들어 있어 네트워크 없이 `database analyze`가 되는지는 첫 실제 실행에서 확인한다 ⚠️(구현 검토 m-11).
 - **CodeQL CLI는 공개 이미지에 넣지 않는다**(약관상 재배포 금지 ✅). `fetch-codeql.sh`는 버전과 체크섬을 고정하고, 사용자가 약관을 읽고 동의했음을 명시적으로 확인한 뒤 내려받는다.
 
 ### 10.4 실행 매니페스트와 결정론
@@ -922,9 +929,11 @@ ci-policy-bench/
 | Juliet Java판(SARD #109) 라이선스 | ⚠️ | SARD 페이지가 자바스크립트로 그려져 자동 조회에서 본문이 나오지 않았고, 이전 조회에서는 라이선스 문구가 없었다 | v0.3(Java 추가) 착수 전. 확인 전에는 쓰지 않는다 |
 | CodeQL 스위트 사후 필터 동등성 | ⚠️ | 실제 CodeQL 실행이 필요한 실험 항목이다 | v0.1 실제 도구 실행 첫 주(표본 50 스냅샷) |
 | CodeQL diff-informed analysis를 Action 밖에서 재현하는 절차 | ⚠️ | 기능 존재와 PR 한정 조건은 확인했지만(§8.1) 공식 CLI 절차 문서를 찾지 못했다 | v0.3 E3t 설계 시 |
-| CodeQL SARIF에서 `@problem.severity`가 실리는 속성 키 | ⚠️ | 메타데이터 이름은 확인. SARIF 직렬화 위치는 실제 출력으로 확인해야 한다 | v0.1 첫 CodeQL SARIF |
+| CodeQL SARIF에서 `@problem.severity`가 실리는 속성 키, 규칙 메타데이터가 `tool.driver`와 `tool.extensions` 중 어디에 실리는지(코드는 둘 다 처리) | ⚠️ | 메타데이터 이름은 확인. SARIF 직렬화 위치는 실제 출력으로 확인해야 한다 | v0.1 첫 CodeQL SARIF |
 | Semgrep `nosemgrep`로 억제된 결과가 SARIF에 남는가 | ⚠️ | CLI가 기본으로 `nosem`을 켠다는 것은 확인했다(`Scan_CLI.ml`의 `--enable-nosem`/`--disable-nosem`, 기본 켬 ✅). 억제 결과의 SARIF 표현은 실제 출력으로 확인해야 한다 | v0.1 첫 Semgrep SARIF |
 | semgrep-rules 안 Pro 엔진 전용 규칙의 비율 | ⚠️ | 측정 항목이다 | v0.0 파일럿 실행 로그 |
+| CodeQL 번들만으로 고정 팩 버전을 오프라인에서 쓸 수 있는가 | ⚠️ | 자산 이름과 팩 버전은 확인. 내용은 실행해야 안다 | v0.1 첫 CodeQL 실행 |
+| semgrep-rules 언어 디렉터리를 `--config`로 줄 때 비규칙 YAML로 오류가 나는가 | ⚠️ | 실행 항목 | v0.1 첫 Semgrep 실행 |
 | 2024-12 스냅샷과 Semgrep v1.100.0·CodeQL v2.20.0의 실제 호환 | ⚠️ | 릴리스 날짜는 확인(§4.3). 오류 없이 읽는지는 실행해야 안다 | v0.0 파일럿 |
 | CVEfixes/MoreFixes **덤프** 스키마가 수집 코드와 같은가 | ⚠️ | 수집 코드의 컬럼은 확인(§4.5-5). 덤프(12.7 GB / 3.5 GB)는 아직 내려받지 않았다 | v0.0 ingest |
 | Semgrep 규칙 결과 공개가 "내부 사업 목적"에 해당하는가 | ⚖️ | 법적 해석 | v0.0 Semgrep 문의 회신 |
@@ -963,6 +972,13 @@ ci-policy-bench/
 | CWE 4.20 날짜 | 2026-04-30 | cwe.mitre.org 2026 뉴스 아카이브 | ✅ |
 | 사전 등록 서비스 | OSF Registries로 결정 | 설계 결정 | — |
 | 비용 단가 | GitHub Actions 러너, Claude API(§10.5) | 각 공식 가격 문서 | ✅ |
+| Semgrep 기본값(구현 검토 반영) | `rewrite_rule_ids = true`, `version_check = true`. `--no-rewrite-rule-ids`, `--disable-version-check`(env `SEMGREP_ENABLE_VERSION_CHECK`) 존재 | `src/osemgrep/cli_scan/Scan_CLI.ml` | ✅ |
+| CodeQL query specifier | `scope/name@range:path` | GitHub Docs "About CodeQL packs", "Specifying command options in a CodeQL configuration file" | ✅ |
+| CodeQL 번들과 팩 버전 | `codeql-bundle-v2.27.6` 자산(플랫폼별 번들 + 체크섬). 태그 `codeql-cli/v2.27.6`의 python-queries 1.9.2, javascript-queries 2.5.2 | GitHub releases API, `*/ql/src/qlpack.yml` | ✅ |
+| semgrep-rules 언어 디렉터리 | `python`, `javascript`, `typescript`가 `a5ad1714`와 `0f5a85ce` 둘 다에 있음 | GitHub contents API | ✅ |
+| GitHub식 옛 SPDX ID | `GPL-2.0`, `GPL-3.0`, `LGPL-2.1`, `LGPL-3.0`, `AGPL-3.0`(+ 일부 `+` 형식)은 SPDX 3.29.0에서 deprecated이면서 OSI 승인 | SPDX `licenses.json` v3.29.0 | ✅ |
+| V⁻ 라이선스 문구 서명 | 허용 목록 15개 계열이 SPDX 3.29.0 원문(text/*.txt)마다 정확히 하나로 판별됨 | SPDX license-list-data v3.29.0 `text/` | ✅ |
+| CWE 이용 약관 원문 | 저작권 표기 "Copyright © 2006–2026, The MITRE Corporation."와 라이선스 문단 | cwe.mitre.org/about/termsofuse.html | ✅ |
 
 PDF 텍스트 추출은 작업용 임시 환경에서 `pypdf`로 했다. 이 저장소의 의존성은 아니다.
 

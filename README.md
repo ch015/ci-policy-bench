@@ -50,26 +50,27 @@ uv run cpb run examples/sample/experiment.yaml # 합성 샘플: select → tools
 샘플 실행은 `results/sample-recall-<id>/`에 `scores.json`, `report.md`, `manifest.json` 등을 씁니다. 같은 입력이면 `scores.json`과 `report.md`는 바이트 단위로 같습니다. 출력 일부:
 
 ```
-| policy | n | Recall_loc | Recall_fix | RAR | Pers | Recall_fix^pre | chance Recall_loc | ...
-| `grep:all` | 7 | 85.7% [66.7%, 100.0%] | 71.4% [50.0%, 100.0%] | 14.3% [0.0%, 50.0%] | ... | 0.0% [0.0%, 0.0%] | 23.0% | ...
-| `syn-pattern:all` | 7 | 100.0% [100.0%, 100.0%] | 71.4% [50.0%, 100.0%] | 28.6% [0.0%, 50.0%] | ... | 57.1% [50.0%, 66.7%] | 34.4% | ...
+| policy | n | failed / partial | Recall_loc | Recall_fix | RAR | Pers | Recall_fix^pre | chance Recall_loc | ...
+| `grep:all` | 7 | 0 / 0 | 85.7% [66.7%, 100.0%] | 71.4% [50.0%, 100.0%] | 14.3% [0.0%, 50.0%] | ... | 0.0% [0.0%, 0.0%] | 23.0% | ...
+| `syn-pattern:all` | 7 | 0 / 0 | 100.0% [100.0%, 100.0%] | 71.4% [50.0%, 100.0%] | 28.6% [0.0%, 50.0%] | ... | 57.1% [50.0%, 66.7%] | 34.4% | ...
 ```
 
-**샘플은 합성입니다.** 저장소, `SYN-` 식별자, 두 도구(`syn-pattern`, `syn-flow`)의 SARIF는 모두 이 프로젝트가 만든 가짜이고, 실제 도구나 프로젝트에 대해 아무것도 말하지 않습니다. grep 기준선(B2)만 샘플 코드에 실제로 실행됩니다. 샘플에는 잔존 경고, 파일 이름 변경, 순수 삽입 수정, 시간 홀드아웃, 미러, 비OSI 라이선스, SAST 비적용 CWE, 규칙 테스트 누수 같은 경계 사례를 일부러 넣었습니다.
+**샘플은 합성입니다.** 저장소, `SYN-` 식별자, 두 도구(`syn-pattern`, `syn-flow`)의 SARIF는 모두 이 프로젝트가 만든 가짜이고, 실제 도구나 프로젝트에 대해 아무것도 말하지 않습니다. grep 기준선(B2)만 샘플 코드에 실제로 실행됩니다. 샘플에는 잔존 경고, 파일 이름 변경, 순수 삽입 수정, 시간 홀드아웃, 미러, 비OSI 라이선스, SAST 비적용 CWE, 규칙 테스트 누수 같은 경계 사례를 일부러 넣었습니다. 샘플은 CVE 7건, 프로젝트 3개라 가설 판정은 판정 전 조건(분모 30, 군집 10 이상)에 걸려 모두 `inconclusive`입니다.
 
 ## v0.1에서 되는 것과 안 되는 것
 
 | 된다 | 아직 안 된다 |
 |---|---|
 | diff hunk 줄 대응으로 잔존 판정, Recall_loc / Recall_fix / RAR / Pers (골든 테스트 G-1~G-8) | 실제 CVEfixes 데이터, 실제 Semgrep·CodeQL·Bandit로 실행한 결과 |
-| 치환 기준선(우연 수준), 프로젝트 클러스터 부트스트랩 CI, Bonferroni, McNemar(보조) | 사전 등록, G1 사람 검증(언어별 200건), 따라서 v0.1 DoD |
-| Recall_fix^pre(규칙 생성일), 픽스처 누수 표시(Semgrep형 규칙 저장소) | CodeQL 쿼리의 생성일과 테스트 누수 검사 |
-| H2, H4(탐지) 판정 출력 | H4의 언어별 계산(지금은 전체), H1·H3(v0.2 이후) |
+| 치환 기준선(우연 수준), 프로젝트 클러스터 부트스트랩 CI, Bonferroni, McNemar·Clopper-Pearson(보조) | 사전 등록, G1 사람 검증(언어별 200건), 따라서 v0.1 DoD |
+| Recall_fix^pre(규칙 생성일, 미상이면 "측정 불가"와 하한·상한), 픽스처 누수 표시(Semgrep형 규칙 저장소) | CodeQL 쿼리의 생성일과 테스트 누수 검사 |
+| H2, H4(탐지) 판정 출력(작은 표본·경계 구간은 `inconclusive`) | H4의 언어별 계산(지금은 전체), H1·H3(v0.2 이후) |
 | SARIF 정규화: Semgrep(규칙 YAML 심각도), CodeQL, Bandit, gosec, 일반 | SARIF JSON 스키마 검증 |
-| 필터·프로젝트 단위 분할·홀드아웃 봉인, CVEfixes 허용 컬럼 ingest(합성 DB로 테스트) | 저장소 메타데이터(SPDX, 미러) 자동 수집. 지금은 손으로 쓴 파일을 씀 |
+| 필터·프로젝트 단위 분할, OSI 허용 라이선스 20종의 V⁻ 문구 확인, CVEfixes 허용 컬럼 ingest(합성 DB로 테스트) | 저장소 메타데이터(SPDX, 미러) 자동 수집. 지금은 손으로 쓴 파일을 씀 |
+| 시간 홀드아웃 봉인 **메커니즘**(입력 데이터셋 안에서 공개일로 분리, 솔트 해시) | 봉인 대상 소스(MoreFixes·GHSA) 읽기. CVEfixes v1.0.8만 쓰면 봉인 대상은 0건 |
 | Python 함수 경계(`ast`) | JS/TS 함수 경계(func 기준이 line 기준으로 대체됨), tree-sitter |
-| Semgrep·CodeQL·Bandit 어댑터 코드 | 그 어댑터의 실제 실행 검증(명령 구성만 테스트), Opengrep·gosec 어댑터 |
-| 체크섬 확인 후 데이터셋 내려받기, 저장소 클론 | 컨테이너·네트워크 차단 실행, 실행 캐시, 도구 비결정성 측정 |
+| Semgrep·CodeQL·Bandit 어댑터 코드, 실행 전 버전 정확 비교, Semgrep 규칙 checkout SHA 대조, CodeQL 쿼리 팩 버전 고정 | 그 어댑터의 실제 실행 검증(Semgrep은 가짜 스크립트로, 나머지는 명령 구성만 테스트), Opengrep·gosec 어댑터 |
+| 체크섬 확인 후 데이터셋 내려받기, 저장소 클론, 도구 내용까지 해시한 run_id | 컨테이너·네트워크 차단 실행, 실행 캐시, 도구 비결정성 측정 |
 | — | 오탐(RQ2), 마찰(RQ3), 정책 경계(RQ4), 합성-실제 일치(RQ5) |
 
 ## 실제 데이터로 실행하려면 (검증 전)
@@ -88,7 +89,7 @@ cpb score results/<run_id>
 cpb report results/<run_id>
 ```
 
-Semgrep CE, Bandit(`bandit[sarif]`), CodeQL CLI는 사용자가 직접 설치합니다. CodeQL은 GitHub CodeQL 약관에 동의한 뒤 내려받아야 합니다. 시간 홀드아웃 솔트는 `.env_template`을 참고해 `CPB_HOLDOUT_SALT`로 넘깁니다(`.env`는 커밋하지 않습니다).
+Semgrep CE, Bandit(`bandit[sarif]`), CodeQL은 사용자가 직접 설치합니다. CodeQL은 GitHub CodeQL 약관에 동의한 뒤, 쿼리 팩이 함께 들어 있는 CodeQL 번들(v2.27.6)을 내려받는 것을 전제로 합니다(오프라인 동작은 미확인). 설정의 도구 버전, Semgrep 규칙 SHA, CodeQL 쿼리 팩 버전이 설치된 것과 다르면 도구를 실행하기 전에 멈춥니다. 시간 홀드아웃 솔트는 `.env_template`을 참고해 `CPB_HOLDOUT_SALT`로 넘깁니다(`.env`는 커밋하지 않습니다).
 
 ## 대상 (계획)
 
