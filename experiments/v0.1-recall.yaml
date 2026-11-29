@@ -6,8 +6,11 @@
 #      v0.1 does not collect this metadata automatically.
 #   3. cpb fetch repos --dataset data/cvefixes/dataset.jsonl --dest data/repos
 #   4. install Semgrep CE, Bandit (bandit[sarif]) and, after accepting the GitHub
-#      CodeQL Terms, the CodeQL CLI; check out semgrep-rules at the SHA chosen
-#      under DESIGN §4.5-2 into data/rules/semgrep-rules.
+#      CodeQL Terms, the CodeQL bundle v2.27.6 (CLI + standard query packs; the
+#      plain CLI zip may need `codeql pack download` first, unverified); check
+#      out semgrep-rules at the SHA chosen under DESIGN §4.5-2 into
+#      data/rules/semgrep-rules. Query pack versions below are those at tag
+#      codeql-cli/v2.27.6 (python-queries 1.9.2, javascript-queries 2.5.2).
 #   5. preregister (DESIGN §2.2) before the first run on the test split.
 name: v0.1-recall
 seed: 20261129
@@ -29,25 +32,35 @@ select:
 
 tools:
   - {id: grep-baseline, adapter: grep, patterns: [specs/grep-baseline/python.yaml, specs/grep-baseline/javascript.yaml]}
-  - {id: semgrep, adapter: semgrep, rules: data/rules/semgrep-rules, version: "1.187.0"}
+  # One Semgrep tool per language directory of the rules checkout (DESIGN §8.2
+  # "language directory"; review M-11). rules_sha pins the checkout: set it to
+  # the SHA chosen under DESIGN §4.5-2 (current a5ad1714… or 2024-12 snapshot
+  # 0f5a85ce…, see specs/tools.lock.yaml); the run stops if HEAD differs.
+  - {id: semgrep-py, adapter: semgrep, languages: [python], version: "1.187.0",
+     rules_root: data/rules/semgrep-rules, rules_dirs: [python],
+     rules_sha: a5ad1714f00c9f7fde980cab0ea1d6dc6d414fd2}
+  - {id: semgrep-js, adapter: semgrep, languages: [javascript, typescript], version: "1.187.0",
+     rules_root: data/rules/semgrep-rules, rules_dirs: [javascript, typescript],
+     rules_sha: a5ad1714f00c9f7fde980cab0ea1d6dc6d414fd2}
   - {id: bandit, adapter: bandit, languages: [python], version: "1.9.4"}
   - {id: codeql-default-py, adapter: codeql, language: python, languages: [python],
-     suite: "codeql/python-queries:codeql-suites/python-code-scanning.qls", version: "2.27.6"}
+     suite: "codeql/python-queries@1.9.2:codeql-suites/python-code-scanning.qls", version: "2.27.6"}
   - {id: codeql-extended-py, adapter: codeql, language: python, languages: [python],
-     suite: "codeql/python-queries:codeql-suites/python-security-extended.qls", version: "2.27.6"}
+     suite: "codeql/python-queries@1.9.2:codeql-suites/python-security-extended.qls", version: "2.27.6"}
   - {id: codeql-default-js, adapter: codeql, language: javascript, languages: [javascript, typescript],
-     suite: "codeql/javascript-queries:codeql-suites/javascript-code-scanning.qls", version: "2.27.6"}
+     suite: "codeql/javascript-queries@2.5.2:codeql-suites/javascript-code-scanning.qls", version: "2.27.6"}
   - {id: codeql-extended-js, adapter: codeql, language: javascript, languages: [javascript, typescript],
-     suite: "codeql/javascript-queries:codeql-suites/javascript-security-extended.qls", version: "2.27.6"}
+     suite: "codeql/javascript-queries@2.5.2:codeql-suites/javascript-security-extended.qls", version: "2.27.6"}
 
 provenance:
   rules_repos:
-    semgrep: {path: data/rules/semgrep-rules}
+    semgrep-py: {path: data/rules/semgrep-rules}
+    semgrep-js: {path: data/rules/semgrep-rules}
 
 policies:
   - {id: grep:all, tools: [grep-baseline]}
-  - {id: semgrep:all, tools: [semgrep]}
-  - {id: semgrep:high, tools: [semgrep], severity_min: high}
+  - {id: semgrep:all, tools: [semgrep-py, semgrep-js]}
+  - {id: semgrep:high, tools: [semgrep-py, semgrep-js], severity_min: high}
   - {id: bandit:all, tools: [bandit]}
   - {id: codeql:default, tools: [codeql-default-py, codeql-default-js]}
   - {id: codeql:security-extended, tools: [codeql-extended-py, codeql-extended-js]}
