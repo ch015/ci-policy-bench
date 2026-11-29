@@ -1,0 +1,15 @@
+# local environment and secrets
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# pipeline work areas (see DESIGN §9.3)
+work/
+cache/
+results/
+data/
+dist/
+build/
+*.egg-info/

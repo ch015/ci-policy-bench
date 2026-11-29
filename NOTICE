@@ -1,0 +1,32 @@
+ci-policy-bench
+Copyright (c) 2026 CH015. Licensed under the MIT License (see LICENSE).
+
+Third-party material
+====================
+
+No third-party code, rules, datasets or tool binaries are committed to this
+repository. Everything under examples/ and tests/ (synthetic repositories,
+recorded SARIF of two made-up tools, "SYN-" identifiers) was written for this
+project and is covered by the MIT License above.
+
+Referenced, not redistributed
+-----------------------------
+- CWE identifiers (and a few short weakness names in spec comments) refer to
+  the MITRE CWE List, (c) The MITRE Corporation, used under the CWE Terms of
+  Use: https://cwe.mitre.org/about/termsofuse.html . The CWE XML itself is
+  downloaded on demand (specs/datasets/cwe-4.21.yaml) and never committed.
+- SPDX license identifiers in specs/spdx/osi-allowlist.yaml come from the SPDX
+  License List 3.29.0 (https://spdx.org/licenses/).
+- Datasets (CVEfixes and others) and tools (Semgrep, CodeQL, Bandit) are
+  fetched or installed by the user under their own licenses and terms. See
+  DESIGN.md §4 for licenses and §4.5 for the compliance policy. The CodeQL CLI
+  must be downloaded by the user after accepting the GitHub CodeQL Terms.
+
+Python dependencies (installed by uv from uv.lock, not vendored)
+----------------------------------------------------------------
+Runtime:  PyYAML 6.0.4 (MIT)
+Dev/test: pytest 9.2.0 (MIT), pluggy 1.7.0 (MIT), iniconfig 2.3.1 (MIT),
+          packaging 26.4 (Apache-2.0 OR BSD-2-Clause), Pygments 2.21.0
+          (BSD-2-Clause), colorama 0.4.6 (BSD, Windows only)
+Build:    hatchling 1.33.0 (MIT)
+License data from PyPI project metadata, checked 2026-11-29.
