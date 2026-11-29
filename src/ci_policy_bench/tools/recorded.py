@@ -12,7 +12,7 @@ import shutil
 from pathlib import Path
 
 from ..util import CpbError, sha256_file
-from .base import RunResult, ToolAdapter
+from .base import RunResult, ToolAdapter, clear_output
 
 
 class RecordedAdapter(ToolAdapter):
@@ -24,10 +24,11 @@ class RecordedAdapter(ToolAdapter):
     def version(self) -> dict:
         d = self.path("sarif_dir")
         files = sorted(p for p in d.rglob("*.sarif")) if d and d.exists() else []
-        return {"adapter": "recorded", "sarif_dir": str(self.cfg["sarif_dir"]),
+        return {"adapter": "recorded",
                 "files": {p.relative_to(d).as_posix(): sha256_file(p) for p in files}}
 
     def run(self, snapshot: Path, out_sarif: Path, ctx: dict) -> RunResult:
+        clear_output(out_sarif)
         src = self.path("sarif_dir") / ctx["cve_id"] / f"{ctx['role']}.sarif"
         if not src.exists():
             return RunResult("fail", 0, None, f"recorded SARIF missing: {ctx['cve_id']}/{ctx['role']}")

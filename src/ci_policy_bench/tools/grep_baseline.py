@@ -12,8 +12,8 @@ import yaml
 from ..functions import language_of
 from ..model import Alert
 from ..sarif import to_sarif
-from ..util import CpbError
-from .base import RunResult, ToolAdapter
+from ..util import CpbError, sha256_file, split_lines
+from .base import RunResult, ToolAdapter, clear_output
 
 _COMMENT = {"python": ("#",), "javascript": ("//",), "typescript": ("//",), "java": ("//",), "go": ("//",)}
 
@@ -37,10 +37,12 @@ class GrepBaselineAdapter(ToolAdapter):
                     "id": p["id"], "languages": set(langs), "re": re.compile(p["regex"]),
                     "cwes": [int(c) for c in p.get("cwes", [])], "severity": p.get("severity"),
                 })
-        self._files = [str(base / f) for f in files]
+        self._files = [base / f for f in files]
 
     def version(self) -> dict:
-        return {"adapter": "grep", "patterns": sorted(self._files),
+        # content hashes, not paths: the run id must change when a pattern
+        # changes and must not change when the checkout moves (review M-05)
+        return {"adapter": "grep", "patterns": sorted(sha256_file(f) for f in self._files),
                 "n_patterns": len(self.patterns)}
 
     def scan(self, root: Path) -> list[Alert]:
@@ -53,7 +55,7 @@ class GrepBaselineAdapter(ToolAdapter):
                 continue
             text = path.read_text(encoding="utf-8", errors="replace")
             prefixes = _COMMENT.get(lang, ())
-            for n, line in enumerate(text.splitlines(), 1):
+            for n, line in enumerate(split_lines(text), 1):
                 if line.lstrip().startswith(prefixes):
                     continue
                 for p in pats:
@@ -62,6 +64,7 @@ class GrepBaselineAdapter(ToolAdapter):
         return alerts
 
     def run(self, snapshot: Path, out_sarif: Path, ctx: dict) -> RunResult:
+        clear_output(out_sarif)
         t0 = time.monotonic()
         alerts = self.scan(snapshot)
         meta = {p["id"]: {"cwes": p["cwes"], "severity": p["severity"]} for p in self.patterns}
