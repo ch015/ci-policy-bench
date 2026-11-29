@@ -1,0 +1,33 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Install (locked)
+        run: uv sync --frozen --python ${{ matrix.python }}
+      - name: Tests (offline fixtures only)
+        run: uv run --frozen pytest
+      - name: Sample run (synthetic, offline)
+        run: uv run --frozen cpb run examples/sample/experiment.yaml
+      - name: Determinism check
+        run: |
+          cp results/sample-recall-*/scores.json /tmp/scores-1.json
+          cp results/sample-recall-*/report.md /tmp/report-1.md
+          rm -rf work results
+          uv run --frozen cpb run examples/sample/experiment.yaml
+          cmp results/sample-recall-*/scores.json /tmp/scores-1.json
+          cmp results/sample-recall-*/report.md /tmp/report-1.md
