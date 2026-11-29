@@ -1,0 +1,8 @@
+# Repository metadata for the synthetic sample (DESIGN §4.4). For real runs
+# this comes from repository metadata collection, which v0.1 does not
+# implement; the file is written by hand.
+syn/alpha:   {spdx: MIT, is_mirror: false, github_maintained: true, local: syn-alpha}
+syn/beta:    {spdx: Apache-2.0, is_mirror: false, github_maintained: true, local: syn-beta}
+syn/gamma:   {spdx: BSD-3-Clause, is_mirror: false, github_maintained: true, local: syn-gamma}
+syn/delta:   {spdx: MIT, is_mirror: true, github_maintained: true, local: syn-delta}
+syn/epsilon: {spdx: CC-BY-4.0, is_mirror: false, github_maintained: true, local: syn-epsilon}

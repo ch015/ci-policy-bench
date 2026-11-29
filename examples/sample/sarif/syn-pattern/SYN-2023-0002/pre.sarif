@@ -1,0 +1,125 @@
+{
+ "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+ "runs": [
+  {
+   "results": [
+    {
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "app/tasks.py"
+        },
+        "region": {
+         "endLine": 5,
+         "startLine": 5
+        }
+       }
+      }
+     ],
+     "message": {
+      "text": "synthetic alert"
+     },
+     "ruleId": "syn-pattern.subprocess-shell"
+    },
+    {
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "app/db.py"
+        },
+        "region": {
+         "endLine": 16,
+         "startLine": 16
+        }
+       }
+      }
+     ],
+     "message": {
+      "text": "synthetic alert"
+     },
+     "ruleId": "syn-pattern.sql-execute-audit"
+    }
+   ],
+   "tool": {
+    "driver": {
+     "name": "synthetic-pattern-tool",
+     "rules": [
+      {
+       "id": "syn-pattern.dom-xss",
+       "properties": {
+        "severity": "medium",
+        "tags": [
+         "security",
+         "external/cwe/cwe-079"
+        ]
+       }
+      },
+      {
+       "id": "syn-pattern.eval-use",
+       "properties": {
+        "severity": "high",
+        "tags": [
+         "security",
+         "external/cwe/cwe-095"
+        ]
+       }
+      },
+      {
+       "id": "syn-pattern.path-join-user-input",
+       "properties": {
+        "severity": "medium",
+        "tags": [
+         "security",
+         "external/cwe/cwe-022"
+        ]
+       }
+      },
+      {
+       "id": "syn-pattern.pickle-load",
+       "properties": {
+        "severity": "high",
+        "tags": [
+         "security",
+         "external/cwe/cwe-502"
+        ]
+       }
+      },
+      {
+       "id": "syn-pattern.sql-execute-audit",
+       "properties": {
+        "severity": "low",
+        "tags": [
+         "security",
+         "external/cwe/cwe-089"
+        ]
+       }
+      },
+      {
+       "id": "syn-pattern.sql-string-format",
+       "properties": {
+        "severity": "high",
+        "tags": [
+         "security",
+         "external/cwe/cwe-089"
+        ]
+       }
+      },
+      {
+       "id": "syn-pattern.subprocess-shell",
+       "properties": {
+        "severity": "high",
+        "tags": [
+         "security",
+         "external/cwe/cwe-078"
+        ]
+       }
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "version": "2.1.0"
+}

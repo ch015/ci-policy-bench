@@ -1,0 +1,26 @@
+# Rule birth dates for tools without a rule repository in the sample.
+# grep-baseline patterns were written for this project on 2026-11-29, after
+# every sample CVE was published, so Recall_fix^pre is 0 for them by design.
+grep-baseline:
+  py.eval: "2026-11-29"
+  py.exec: "2026-11-29"
+  py.subprocess-shell-true: "2026-11-29"
+  py.os-system: "2026-11-29"
+  py.pickle-loads: "2026-11-29"
+  py.yaml-load: "2026-11-29"
+  py.sql-format: "2026-11-29"
+  py.open-join: "2026-11-29"
+  py.md5-sha1: "2026-11-29"
+  js.eval: "2026-11-29"
+  js.new-function: "2026-11-29"
+  js.inner-html: "2026-11-29"
+  js.document-write: "2026-11-29"
+  js.child-process-exec: "2026-11-29"
+syn-flow:
+  syn-flow/sql-injection: "2020-01-01"
+  syn-flow/command-line-injection: "2020-01-01"
+  syn-flow/unsafe-deserialization: "2020-01-01"
+  syn-flow/path-injection: "2020-01-01"
+  syn-flow/code-injection: "2020-01-01"
+  syn-flow/xss: "2020-01-01"
+  syn-flow/literal-eval-audit: "2023-10-01"

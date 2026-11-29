@@ -1,0 +1,125 @@
+{
+ "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+ "runs": [
+  {
+   "results": [
+    {
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "svc/files.py"
+        },
+        "region": {
+         "endLine": 8,
+         "startLine": 8
+        }
+       }
+      }
+     ],
+     "message": {
+      "text": "synthetic alert"
+     },
+     "ruleId": "syn-flow/path-injection"
+    },
+    {
+     "locations": [
+      {
+       "physicalLocation": {
+        "artifactLocation": {
+         "uri": "svc/expr.py"
+        },
+        "region": {
+         "endLine": 11,
+         "startLine": 11
+        }
+       }
+      }
+     ],
+     "message": {
+      "text": "synthetic alert"
+     },
+     "ruleId": "syn-flow/literal-eval-audit"
+    }
+   ],
+   "tool": {
+    "driver": {
+     "name": "synthetic-flow-tool",
+     "rules": [
+      {
+       "id": "syn-flow/code-injection",
+       "properties": {
+        "security-severity": "9.3",
+        "tags": [
+         "security",
+         "external/cwe/cwe-094"
+        ]
+       }
+      },
+      {
+       "id": "syn-flow/command-line-injection",
+       "properties": {
+        "security-severity": "9.8",
+        "tags": [
+         "security",
+         "external/cwe/cwe-078"
+        ]
+       }
+      },
+      {
+       "id": "syn-flow/literal-eval-audit",
+       "properties": {
+        "security-severity": "3.0",
+        "tags": [
+         "security",
+         "external/cwe/cwe-095"
+        ]
+       }
+      },
+      {
+       "id": "syn-flow/path-injection",
+       "properties": {
+        "security-severity": "7.5",
+        "tags": [
+         "security",
+         "external/cwe/cwe-022"
+        ]
+       }
+      },
+      {
+       "id": "syn-flow/sql-injection",
+       "properties": {
+        "security-severity": "8.8",
+        "tags": [
+         "security",
+         "external/cwe/cwe-089"
+        ]
+       }
+      },
+      {
+       "id": "syn-flow/unsafe-deserialization",
+       "properties": {
+        "security-severity": "9.8",
+        "tags": [
+         "security",
+         "external/cwe/cwe-502"
+        ]
+       }
+      },
+      {
+       "id": "syn-flow/xss",
+       "properties": {
+        "security-severity": "6.1",
+        "tags": [
+         "security",
+         "external/cwe/cwe-079"
+        ]
+       }
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "version": "2.1.0"
+}

@@ -1,0 +1,11 @@
+{"cve_id": "SYN-2023-0001", "repo_url": "fixture://syn-alpha", "fix_commit": "fix-a1", "cwes": [89], "published": "2023-03-12", "project": "syn/alpha"}
+{"cve_id": "SYN-2023-0002", "repo_url": "fixture://syn-alpha", "fix_commit": "fix-a2", "cwes": [78], "published": "2023-06-22", "project": "syn/alpha"}
+{"cve_id": "SYN-2023-0010", "repo_url": "fixture://syn-alpha", "fix_commit": "fix-a3", "cwes": [400], "published": "2023-08-03", "project": "syn/alpha"}
+{"cve_id": "SYN-2022-0003", "repo_url": "fixture://syn-beta", "fix_commit": "fix-b1", "cwes": [502], "published": "2022-05-07", "project": "syn/beta"}
+{"cve_id": "SYN-2023-0005", "repo_url": "fixture://syn-beta", "fix_commit": "fix-b3", "cwes": [95], "published": "2023-09-12", "project": "syn/beta"}
+{"cve_id": "SYN-2024-0004", "repo_url": "fixture://syn-beta", "fix_commit": "fix-b2", "cwes": [22], "published": "2024-02-12", "project": "syn/beta"}
+{"cve_id": "SYN-2023-0006", "repo_url": "fixture://syn-gamma", "fix_commit": "fix-g1", "cwes": [79], "published": "2023-04-06", "project": "syn/gamma"}
+{"cve_id": "SYN-2024-0007", "repo_url": "fixture://syn-gamma", "fix_commit": "fix-g2", "cwes": [94], "published": "2024-01-25", "project": "syn/gamma"}
+{"cve_id": "SYN-2026-0008", "repo_url": "fixture://syn-gamma", "fix_commit": "fix-g3", "cwes": [79], "published": "2026-03-05", "project": "syn/gamma"}
+{"cve_id": "SYN-2023-0009", "repo_url": "fixture://syn-delta", "fix_commit": "fix-d1", "cwes": [89], "published": "2023-05-01", "project": "syn/delta"}
+{"cve_id": "SYN-2022-0011", "repo_url": "fixture://syn-epsilon", "fix_commit": "fix-e1", "cwes": [79], "published": "2022-10-01", "project": "syn/epsilon"}

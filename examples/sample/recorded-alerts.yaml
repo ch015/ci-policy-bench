@@ -1,0 +1,137 @@
+# Made-up alerts for two synthetic tools, written as recorded SARIF by
+# gen_sarif.py. "syn-pattern" imitates a pattern engine and "syn-flow" a
+# data-flow engine. They are not real tools, and nothing here is output from a
+# real tool. Lines are found by the `at` substring in the file as it stands at
+# that snapshot.
+tools:
+  syn-pattern:
+    driver: synthetic-pattern-tool
+    rules:
+      syn-pattern.sql-string-format: {cwes: [89], severity: high}
+      syn-pattern.sql-execute-audit: {cwes: [89], severity: low}
+      syn-pattern.subprocess-shell: {cwes: [78], severity: high}
+      syn-pattern.pickle-load: {cwes: [502], severity: high}
+      syn-pattern.path-join-user-input: {cwes: [22], severity: medium}
+      syn-pattern.eval-use: {cwes: [95], severity: high}
+      syn-pattern.dom-xss: {cwes: [79], severity: medium}
+  syn-flow:
+    driver: synthetic-flow-tool
+    rules:
+      syn-flow/sql-injection: {cwes: [89], security_severity: 8.8}
+      syn-flow/command-line-injection: {cwes: [78], security_severity: 9.8}
+      syn-flow/unsafe-deserialization: {cwes: [502], security_severity: 9.8}
+      syn-flow/path-injection: {cwes: [22], security_severity: 7.5}
+      syn-flow/code-injection: {cwes: [94], security_severity: 9.3}
+      syn-flow/literal-eval-audit: {cwes: [95], security_severity: 3.0}
+      syn-flow/xss: {cwes: [79], security_severity: 6.1}
+
+# cve -> repo, V- and V+ recipe commit ids, and alerts per tool and role
+snapshots:
+  SYN-2023-0001:
+    repo: syn-alpha
+    pre: base
+    post: fix-a1
+    alerts:
+      syn-pattern:
+        pre:
+          - {rule: syn-pattern.sql-string-format, file: app/db.py, at: "WHERE name = '%s'"}
+          - {rule: syn-pattern.sql-execute-audit, file: app/db.py, at: "WHERE name = '%s'"}
+          - {rule: syn-pattern.sql-execute-audit, file: app/db.py, at: "COUNT(*)"}
+        post:
+          - {rule: syn-pattern.sql-execute-audit, file: app/db.py, at: "WHERE name = ?"}
+          - {rule: syn-pattern.sql-execute-audit, file: app/db.py, at: "COUNT(*)"}
+      syn-flow:
+        pre:
+          - {rule: syn-flow/sql-injection, file: app/db.py, at: "WHERE name = '%s'"}
+        post: []
+  SYN-2023-0002:
+    repo: syn-alpha
+    pre: fix-a1
+    post: fix-a2
+    alerts:
+      syn-pattern:
+        pre:
+          - {rule: syn-pattern.subprocess-shell, file: app/tasks.py, at: "shell=True"}
+          - {rule: syn-pattern.sql-execute-audit, file: app/db.py, at: "COUNT(*)"}
+        post:
+          - {rule: syn-pattern.subprocess-shell, file: app/tasks.py, at: "shell=True"}
+          - {rule: syn-pattern.sql-execute-audit, file: app/db.py, at: "COUNT(*)"}
+      syn-flow:
+        pre:
+          - {rule: syn-flow/command-line-injection, file: app/tasks.py, at: "shell=True"}
+        post: []
+  SYN-2022-0003:
+    repo: syn-beta
+    pre: base
+    post: fix-b1
+    alerts:
+      syn-pattern:
+        pre:
+          - {rule: syn-pattern.pickle-load, file: svc/session.py, at: "pickle.loads(raw)"}
+          - {rule: syn-pattern.eval-use, file: svc/calc.py, at: "return eval(expr)"}
+        post:
+          - {rule: syn-pattern.eval-use, file: svc/calc.py, at: "return eval(expr)"}
+      syn-flow:
+        pre:
+          - {rule: syn-flow/unsafe-deserialization, file: svc/session.py, at: "pickle.loads(raw)"}
+          - {rule: syn-flow/code-injection, file: svc/calc.py, at: "return eval(expr)"}
+        post:
+          - {rule: syn-flow/code-injection, file: svc/calc.py, at: "return eval(expr)"}
+  SYN-2023-0005:
+    repo: syn-beta
+    pre: fix-b1
+    post: fix-b3
+    alerts:
+      syn-pattern:
+        pre:
+          - {rule: syn-pattern.eval-use, file: svc/calc.py, at: "return eval(expr)"}
+        post: []
+      syn-flow:
+        pre:
+          - {rule: syn-flow/code-injection, file: svc/calc.py, at: "return eval(expr)"}
+        post:
+          - {rule: syn-flow/literal-eval-audit, file: svc/expr.py, at: "ast.literal_eval(expr)"}
+  SYN-2024-0004:
+    repo: syn-beta
+    pre: fix-b3
+    post: fix-b2
+    alerts:
+      syn-pattern:
+        pre:
+          - {rule: syn-pattern.path-join-user-input, file: svc/files.py, at: "os.path.join(BASE, name)"}
+        post:
+          - {rule: syn-pattern.path-join-user-input, file: svc/files.py, at: "os.path.join(BASE, name)"}
+      syn-flow:
+        pre:
+          - {rule: syn-flow/path-injection, file: svc/files.py, at: "with open(path)"}
+          - {rule: syn-flow/literal-eval-audit, file: svc/expr.py, at: "ast.literal_eval(expr)"}
+        post:
+          - {rule: syn-flow/literal-eval-audit, file: svc/expr.py, at: "ast.literal_eval(expr)"}
+  SYN-2023-0006:
+    repo: syn-gamma
+    pre: base
+    post: fix-g1
+    alerts:
+      syn-pattern:
+        pre:
+          - {rule: syn-pattern.dom-xss, file: web/render.js, at: "el.innerHTML"}
+        post: []
+      syn-flow:
+        pre:
+          - {rule: syn-flow/xss, file: web/render.js, at: "el.innerHTML"}
+          - {rule: syn-flow/code-injection, file: web/config.js, at: "eval(\"(\""}
+        post:
+          - {rule: syn-flow/code-injection, file: web/config.js, at: "eval(\"(\""}
+  SYN-2024-0007:
+    repo: syn-gamma
+    pre: fix-g1
+    post: fix-g2
+    alerts:
+      syn-pattern:
+        pre:
+          - {rule: syn-pattern.eval-use, file: web/config.js, at: "eval(\"(\""}
+        post: []
+      syn-flow:
+        pre:
+          - {rule: syn-flow/code-injection, file: web/config.js, at: "eval(\"(\""}
+        post: []

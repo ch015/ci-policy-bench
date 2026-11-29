@@ -1,0 +1,64 @@
+# Offline sample experiment. Runs with no network and no external tools:
+# synthetic repositories are built from recipes.yaml, the grep baseline runs
+# for real, and two synthetic tools replay recorded SARIF.
+name: sample-recall
+synthetic: true
+seed: 20261129
+
+dataset: examples/sample/dataset.jsonl
+repos_meta: examples/sample/repos.yaml
+fixtures: examples/sample/recipes.yaml
+repo_root: work/sample/repos
+workdir: work/sample
+results_dir: results
+
+select:
+  languages: [python, javascript, typescript]
+  max_lang_files: 10
+  applicable_cwes: specs/cwe/sast-applicable.yaml
+  osi_allowlist: specs/spdx/osi-allowlist.yaml
+  holdout_from: "2026-01-01"
+  dev_fraction: 0.2
+  # Public sample-only salt. Real runs read CPB_HOLDOUT_SALT (see .env_template).
+  holdout_salt: sample-only-public-salt
+
+tools:
+  - id: grep-baseline
+    adapter: grep
+    patterns: [specs/grep-baseline/python.yaml, specs/grep-baseline/javascript.yaml]
+  - id: syn-pattern
+    adapter: recorded
+    format: generic
+    sarif_dir: examples/sample/sarif/syn-pattern
+  - id: syn-flow
+    adapter: recorded
+    format: codeql
+    sarif_dir: examples/sample/sarif/syn-flow
+
+provenance:
+  born_file: examples/sample/born.yaml
+  rules_repos:
+    syn-pattern: {path: work/sample/repos/syn-rules}
+
+policies:
+  - {id: grep:all, tools: [grep-baseline]}
+  - {id: grep:high, tools: [grep-baseline], severity_min: high}
+  - {id: syn-pattern:all, tools: [syn-pattern]}
+  - {id: syn-flow:all, tools: [syn-flow]}
+  - {id: syn-flow:high, tools: [syn-flow], severity_min: high}
+  - {id: syn-pattern+syn-flow, union: [syn-pattern:all, syn-flow:all]}
+
+matching: {loc: func, cwe: family, k: 0}
+cwe:
+  compat: specs/cwe/compat.yaml
+  hierarchy: data/cwe/cwec_v4.21.xml.zip   # optional here: `cpb fetch dataset --spec specs/datasets/cwe-4.21.yaml --dest data/cwe`
+  max_depth: 2
+
+bootstrap: {B: 2000}
+permutation: {reps: 200}
+# The sample has three projects, so it reports on all splits.
+report_split: all
+
+hypotheses:
+  H2: {policies: [grep:all, syn-pattern:all, syn-flow:all], threshold: 0.10, alt_thresholds: [0.05, 0.20]}
+  H4: {pairs: [[syn-pattern:all, syn-flow:all]], threshold: 0.05}
