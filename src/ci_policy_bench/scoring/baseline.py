@@ -21,7 +21,7 @@ from ..util import stable_int
 
 def perm_det_prob(alerts: list[Alert], L: FixLocation, pre: dict[str, FileInfo], target_cwes,
                   cwe: CweMatcher, loc_level: str, cwe_level: str, reps: int, seed: int,
-                  key: str, across_files: bool = False) -> float:
+                  key: str, across_files: bool = False, k: int = 0) -> float:
     cands = [a for a in alerts if cwe.match(a.cwes, target_cwes, cwe_level) and a.path in pre]
     if not cands:
         return 0.0
@@ -39,7 +39,7 @@ def perm_det_prob(alerts: list[Alert], L: FixLocation, pre: dict[str, FileInfo],
             span = a.end - a.start
             start = rng.randint(1, n)
             moved = replace(a, path=path, start=start, end=min(n, start + span))
-            if loc(moved, L, loc_level):
+            if loc(moved, L, loc_level, k):
                 hit = True
                 break
         hits += hit

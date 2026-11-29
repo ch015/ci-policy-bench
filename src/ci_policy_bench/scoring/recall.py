@@ -15,9 +15,14 @@ from ..policy import Policy, UnionPolicy, union
 from ..snapshot import FileInfo
 from ..util import CpbError
 from .baseline import perm_det_prob
-from .stats import ClusterBootstrap, mcnemar_exact, percentile_ci, ratio
+from .stats import ClusterBootstrap, clopper_pearson, mcnemar_exact, percentile_ci, ratio
 
-KEYS = ("one", "det_loc", "det_fix", "res", "det_fix_pre", "det_fix_noleak")
+KEYS = ("one", "det_loc", "det_fix", "res", "det_fix_pre", "det_fix_noleak", "det_fix_pre_hi")
+
+# Decision guards for preregistered verdicts (DESIGN §2.2, review M-09). A
+# percentile bootstrap at a 0/1 boundary or with few clusters gives a
+# zero-width interval, which must not turn into "rejected".
+DEFAULT_GUARDS = {"min_n": 30, "min_clusters": 10, "min_defined_frac": 0.95}
 
 
 def _r(x):
@@ -81,25 +86,43 @@ class Scorer:
         self.reps = int(cfg.get("permutation", {}).get("reps", 200))
 
     # -- per-CVE -----------------------------------------------------------
+    def failed_tools(self, c: CveData, tools) -> set[str]:
+        # "na" = tool does not support the CVE's languages: no alerts, not a failure
+        return {t for t in tools for role in ("pre", "post")
+                if self.status.get((c.id, role, t)) not in ("ok", "na")}
+
     def failed(self, c: CveData, policy) -> bool:
-        # "na" = tool does not support the CVE's language: no alerts, not a failure
-        return any(self.status.get((c.id, role, t)) not in ("ok", "na")
-                   for t in policy.tools for role in ("pre", "post"))
+        """A single policy fails if any of its tools failed. A union fails only
+        if every part failed; otherwise it uses the parts that ran (review m-06)."""
+        if isinstance(policy, UnionPolicy):
+            return all(self.failed_tools(c, p.tools) for p in policy.parts)
+        return bool(self.failed_tools(c, policy.tools))
+
+    def partial(self, c: CveData, policy) -> bool:
+        return isinstance(policy, UnionPolicy) and not self.failed(c, policy) and \
+            bool(self.failed_tools(c, policy.tools))
 
     def outcome(self, c: CveData, policy, loc_level=None, cwe_level=None) -> dict:
         loc_level = loc_level or self.loc_level
         cwe_level = cwe_level or self.cwe_level
-        pre = policy.filter(self.alerts.get((c.id, "pre"), []))
-        post = policy.filter(self.alerts.get((c.id, "post"), []))
+        # alerts of a tool that failed on either snapshot are unusable: a V-
+        # alert without its V+ run would look fixed
+        bad = self.failed_tools(c, policy.tools)
+        pre = [a for a in policy.filter(self.alerts.get((c.id, "pre"), [])) if a.tool not in bad]
+        post = [a for a in policy.filter(self.alerts.get((c.id, "post"), [])) if a.tool not in bad]
         out = evaluate(pre, post, c.L, c.cwes, self.cwe, loc_level, cwe_level, self.k, c.diffs)
         persistent = {(a.tool, a.rule) for a in out.persistent}
         nonpersist = [a for a in out.matched if (a.tool, a.rule) not in persistent]
+        # Recall_fix^pre needs born(rule) < pub(c). An unknown rule date or an
+        # unknown publication date makes the CVE "unknown", not a miss (M-07).
         born_unknown = 0
         det_pre = False
+        unknown = False
         for a in nonpersist:
             d = self.born.get(a.tool, {}).get(a.rule)
-            if d is None:
+            if d is None or not c.published:
                 born_unknown += 1
+                unknown = True
             elif d < c.published:
                 det_pre = True
         leaks = [a for a in out.matched if c.leak.get(a.tool, {}).get(a.rule)]
@@ -107,6 +130,7 @@ class Scorer:
                      for a in out.matched)
         return {"project": c.project, "language": c.rec.get("language"), "one": 1, "det_loc": int(out.det_loc), "det_fix": int(out.det_fix),
                 "res": int(out.res), "det_fix_pre": int(det_pre), "det_fix_noleak": int(noleak),
+                "det_fix_pre_hi": int(det_pre or unknown), "pre_unknown": int(unknown and not det_pre),
                 "born_unknown": born_unknown, "leak_flagged": len(leaks), "new_in_fix": out.new_in_fix,
                 "func_fallback": int(c.L.func_fallback)}
 
@@ -114,9 +138,11 @@ class Scorer:
         rows, failed = [], 0
         for c in cves:
             r = self.outcome(c, policy, **kw)
+            r["partial"] = int(self.partial(c, policy))
             if self.failed(c, policy):
                 failed += 1
                 r.update({k: 0 for k in KEYS if k != "one"})
+                r["pre_unknown"] = 0
                 r["failed"] = 1
             else:
                 r["failed"] = 0
@@ -129,12 +155,18 @@ class Scorer:
         n = len(rows)
         tot = {k: sum(r[k] for r in rows) for k in KEYS}
         per = boot.sums(rows, KEYS)
-        res = {"n": n, "n_failed": failed}
+        res = {"n": n, "n_failed": failed, "n_partial": sum(r["partial"] for r in rows)}
         for name, num in (("recall_loc", 1), ("recall_fix", 2), ("rar", 3), ("recall_fix_pre", 4),
                           ("recall_fix_noleak", 5)):
             est = tot[KEYS[num]] / n if n else None
             lo, hi = percentile_ci(boot.replicate(per, ratio(num, 0)), alpha)
             res[name] = {"est": _r(est), "ci": [_r(lo), _r(hi)]}
+        n_unknown = sum(r["pre_unknown"] for r in rows)
+        pre = res["recall_fix_pre"]
+        pre.update({"lower": _r(tot["det_fix_pre"] / n) if n else None,
+                    "upper": _r(tot["det_fix_pre_hi"] / n) if n else None, "n_unknown_cves": n_unknown})
+        if n_unknown:
+            pre["est"], pre["ci"] = None, [None, None]  # not measurable; see lower/upper
         pers_vals = boot.replicate(per, ratio(3, 1))
         lo, hi = percentile_ci(pers_vals, alpha)
         res["pers"] = {"est": _r(tot["res"] / tot["det_loc"]) if tot["det_loc"] else None,
@@ -168,9 +200,11 @@ class Scorer:
                 if self.failed(c, policy):
                     ps.append(0.0)
                     continue
-                pre = policy.filter(self.alerts.get((c.id, "pre"), []))
+                bad = self.failed_tools(c, policy.tools)
+                pre = [a for a in policy.filter(self.alerts.get((c.id, "pre"), [])) if a.tool not in bad]
+                # same +-k tolerance as the real recall (review m-05)
                 ps.append(perm_det_prob(pre, c.L, c.pre_index, c.cwes, self.cwe, lvl, self.cwe_level,
-                                        self.reps, self.seed, f"{policy.id}|{c.id}", across))
+                                        self.reps, self.seed, f"{policy.id}|{c.id}", across, k=self.k))
             chance[lvl] = _r(sum(ps) / len(ps))
         res["chance_recall_loc"] = chance
         est = res["recall_loc"]["est"]
@@ -207,6 +241,8 @@ class Scorer:
         unknown = sorted(set(named) - set(policies))
         if unknown:
             raise CpbError(f"hypotheses refer to unknown policies: {unknown}")
+        g = dict(DEFAULT_GUARDS)
+        g.update(hyp.get("guards") or {})
         h2 = hyp.get("H2")
         if h2:
             fam = h2["policies"]
@@ -218,12 +254,21 @@ class Scorer:
             for pid in fam:
                 rows, _ = self.rows(cves, policies[pid])
                 per = boot.sums(rows, KEYS)
-                lo, hi = percentile_ci(boot.replicate(per, ratio(3, 1)), alpha)
+                vals = boot.replicate(per, ratio(3, 1))
+                lo, hi = percentile_ci(vals, alpha)
+                det = [r for r in rows if r["det_loc"]]
+                n_eff = len(det)  # Pers = RAR / Recall_loc: its denominator is det_loc CVEs
+                n_cl = len({r["project"] for r in det})
+                frac = len(vals) / self.B if self.B else 0.0
+                cp = clopper_pearson(sum(r["res"] for r in det), n_eff, alpha)
+                kw = dict(n=n_eff, n_clusters=n_cl, defined_frac=frac, **g)
                 items.append({"policy": pid, "ci": [_r(lo), _r(hi)], "alpha": _r(alpha),
-                              "verdict": verdict(lo, hi, thr),
-                              "alt_verdicts": {str(t): verdict(lo, hi, t) for t in alts}})
+                              "n": n_eff, "n_clusters": n_cl, "boot_defined_frac": _r(frac),
+                              "cp_ci": [_r(cp[0]), _r(cp[1])],
+                              "verdict": decide(lo, hi, thr, **kw),
+                              "alt_verdicts": {str(t): decide(lo, hi, t, **kw) for t in alts}})
             result["H2"] = {"rule": f"Pers CI lower > {thr} supported; upper < {thr} rejected",
-                            "family_m": m, "items": items}
+                            "guards": g, "family_m": m, "items": items}
         h4 = hyp.get("H4")
         if h4:
             pairs = h4["pairs"]
@@ -232,16 +277,17 @@ class Scorer:
             thr = float(h4.get("threshold", 0.05))
             items, aux = [], []
             for p1, p2 in pairs:
-                u = union([policies[p1], policies[p2]])
-                r1, _ = self.rows(cves, policies[p1])
-                r2, _ = self.rows(cves, policies[p2])
-                ru, _ = self.rows(cves, u)
-                for rr in (r1, r2, ru):
-                    rr.sort(key=lambda r: r["project"])
+                a1, a2 = policies[p1], policies[p2]
+                # compare on CVEs where both policies ran completely (review m-06)
+                sub = [c for c in cves if not self.failed_tools(c, set(a1.tools) | set(a2.tools))]
+                u = union([a1, a2])
+                r1, _ = self.rows(sub, a1)
+                r2, _ = self.rows(sub, a2)
+                ru, _ = self.rows(sub, u)
                 per1 = boot.sums(r1, ("one", "det_fix"))
                 per2 = boot.sums(r2, ("one", "det_fix"))
                 peru = boot.sums(ru, ("one", "det_fix"))
-                per = [a + b + c for a, b, c in zip(per1, per2, peru)]
+                per = [x + y + z for x, y, z in zip(per1, per2, peru)]
 
                 def delta(t):
                     if t[0] == 0:
@@ -253,19 +299,30 @@ class Scorer:
                 n = len(ru)
                 est = (sum(r["det_fix"] for r in ru) / n - max(sum(r["det_fix"] for r in r1) / n,
                                                                 sum(r["det_fix"] for r in r2) / n)) if n else None
-                items.append({"pair": [p1, p2], "delta_recall_union": _r(est), "ci": [_r(lo), _r(hi)],
-                              "alpha": _r(alpha), "verdict": verdict(lo, hi, thr)})
-                d1 = [bool(r["det_fix"]) for r in self.rows(cves, policies[p1])[0]]
-                d2 = [bool(r["det_fix"]) for r in self.rows(cves, policies[p2])[0]]
-                mc = mcnemar_exact(d1, d2)
+                n_cl = len({r["project"] for r in ru})
+                frac = len(vals) / self.B if self.B else 0.0
+                items.append({"pair": [p1, p2], "n": n, "n_excluded_failed": len(cves) - n, "n_clusters": n_cl,
+                              "boot_defined_frac": _r(frac), "delta_recall_union": _r(est),
+                              "ci": [_r(lo), _r(hi)], "alpha": _r(alpha),
+                              "verdict": decide(lo, hi, thr, n=n, n_clusters=n_cl, defined_frac=frac, **g)})
+                mc = mcnemar_exact([bool(r["det_fix"]) for r in r1], [bool(r["det_fix"]) for r in r2])
                 aux.append({"pair": [p1, p2], "mcnemar_b": mc["b"], "mcnemar_c": mc["c"], "p": _r(mc["p"])})
             result["H4"] = {"rule": f"dRecall_union CI lower > {thr} supported; upper < {thr} rejected",
-                            "family_m": m, "items": items, "auxiliary_mcnemar": aux}
+                            "guards": g, "family_m": m, "items": items, "auxiliary_mcnemar": aux}
         return result
 
 
-def verdict(lo, hi, thr) -> str:
+def decide(lo, hi, thr, *, n: int, n_clusters: int, defined_frac: float, min_n: int = 30,
+           min_clusters: int = 10, min_defined_frac: float = 0.95) -> str:
+    """Preregistered three-valued verdict with guards (DESIGN §2.2, review M-09).
+
+    Inconclusive when the sample is too small, has too few project clusters,
+    too many bootstrap replicates were undefined, or the interval has zero
+    width (a degenerate percentile interval at a 0/1 boundary).
+    """
     if lo is None or hi is None:
+        return "inconclusive"
+    if n < min_n or n_clusters < min_clusters or defined_frac < min_defined_frac or hi - lo <= 0:
         return "inconclusive"
     if lo > thr:
         return "supported"

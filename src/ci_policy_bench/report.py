@@ -18,12 +18,19 @@ def _ci(m, pct=True):
     return f"{_f(m['est'], pct)} [{_f(lo, pct)}, {_f(hi, pct)}]"
 
 
+def _pre(m):
+    """Recall_fix^pre: unknown rule/publication dates are not shown as 0 (review M-07)."""
+    if m["est"] is None and m.get("n_unknown_cves"):
+        return f"n/a ({m['n_unknown_cves']} unknown; bounds {_f(m['lower'])}–{_f(m['upper'])})"
+    return _ci(m)
+
+
 def render(run_dir: Path) -> str:
     run_dir = Path(run_dir)
     s = read_json(run_dir / "scores.json")
     cfg = read_json(run_dir / "experiment.json")
     runs = read_jsonl(run_dir / "runs.jsonl")
-    sel = Path(cfg["workdir"]) / "select.json"
+    sel = run_dir / "select.json"
     lines = [f"# ci-policy-bench report: {cfg['name']}", ""]
     if cfg.get("synthetic"):
         lines += ["> **Synthetic sample.** Repositories, CVE-like IDs and recorded SARIF are made-up",
@@ -50,14 +57,17 @@ def render(run_dir: Path) -> str:
     if fails:
         lines.append("")
     lines += ["## Recall and residual alerts (RQ1, RQ2b)", "",
-              "Recall_loc = Recall_fix + RAR. Failed runs count as misses; `excl. failed` drops them.", "",
-              "| policy | n | Recall_loc | Recall_fix | RAR | Pers | Recall_fix^pre | chance Recall_loc | excess | Recall_fix excl. failed | project-weighted Recall_fix |",
-              "|---|---|---|---|---|---|---|---|---|---|---|"]
+              "Recall_loc = Recall_fix + RAR. Failed runs count as misses; `excl. failed` drops them. "
+              "A union whose parts partly failed uses the parts that ran (`partial`). "
+              "Recall_fix^pre is n/a when a rule or publication date is unknown; the bounds treat unknown as miss / hit.", "",
+              "| policy | n | failed / partial | Recall_loc | Recall_fix | RAR | Pers | Recall_fix^pre | chance Recall_loc | excess | Recall_fix excl. failed | project-weighted Recall_fix |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     lvl = s["matching"]["loc"]
     for pid, m in s["policies"].items():
         lines.append(
-            f"| `{pid}` | {m['n']} | {_ci(m['recall_loc'])} | {_ci(m['recall_fix'])} | {_ci(m['rar'])} | "
-            f"{_ci(m['pers'])} | {_ci(m['recall_fix_pre'])} | {_f(m['chance_recall_loc'].get(lvl))} | "
+            f"| `{pid}` | {m['n']} | {m['n_failed']} / {m['n_partial']} | {_ci(m['recall_loc'])} | "
+            f"{_ci(m['recall_fix'])} | {_ci(m['rar'])} | "
+            f"{_ci(m['pers'])} | {_pre(m['recall_fix_pre'])} | {_f(m['chance_recall_loc'].get(lvl))} | "
             f"{_f(m['excess_loc'])} | {_f(m['recall_fix_excl_failed'])} | {_f(m['project_weighted']['recall_fix'])} |")
     lines += ["", "### Counts and flags", "",
               "| policy | det_loc | det_fix | res | det_fix^pre | matched alerts with unknown rule date | fixture-leak flagged | Recall_fix without leak-flagged | new alerts at fix location | func→line fallback CVEs |",
@@ -85,17 +95,24 @@ def render(run_dir: Path) -> str:
     if not h:
         lines.append("No hypotheses configured.")
     if "H2" in h:
-        lines += [f"**H2** ({h['H2']['rule']}; Bonferroni m={h['H2']['family_m']})", "",
-                  "| policy | Pers CI | verdict | alt thresholds |", "|---|---|---|---|"]
+        g = h["H2"]["guards"]
+        lines += [f"**H2** ({h['H2']['rule']}; Bonferroni m={h['H2']['family_m']}). Inconclusive unless "
+                  f"n ≥ {g['min_n']}, clusters ≥ {g['min_clusters']}, defined bootstrap replicates ≥ "
+                  f"{g['min_defined_frac']:.0%} and the CI has non-zero width.", "",
+                  "| policy | n (det_loc) | clusters | Pers CI (bootstrap) | Clopper-Pearson (no clustering) | verdict | alt thresholds |",
+                  "|---|---|---|---|---|---|---|"]
         for it in h["H2"]["items"]:
             alt = ", ".join(f"{k}: {v}" for k, v in it["alt_verdicts"].items())
-            lines.append(f"| `{it['policy']}` | [{_f(it['ci'][0])}, {_f(it['ci'][1])}] | **{it['verdict']}** | {alt} |")
+            lines.append(f"| `{it['policy']}` | {it['n']} | {it['n_clusters']} | [{_f(it['ci'][0])}, {_f(it['ci'][1])}] | "
+                         f"[{_f(it['cp_ci'][0])}, {_f(it['cp_ci'][1])}] | **{it['verdict']}** | {alt} |")
         lines.append("")
     if "H4" in h:
         lines += [f"**H4** ({h['H4']['rule']}; Bonferroni m={h['H4']['family_m']})", "",
-                  "| pair | ΔRecall_union | CI | verdict | McNemar b/c, p (aux.) |", "|---|---|---|---|---|"]
+                  "| pair | n (both ran) | excluded (a tool failed) | ΔRecall_union | CI | verdict | McNemar b/c, p (aux.) |",
+                  "|---|---|---|---|---|---|---|"]
         for it, ax in zip(h["H4"]["items"], h["H4"]["auxiliary_mcnemar"]):
-            lines.append(f"| `{it['pair'][0]}` ∪ `{it['pair'][1]}` | {_f(it['delta_recall_union'])} | "
+            lines.append(f"| `{it['pair'][0]}` ∪ `{it['pair'][1]}` | {it['n']} | {it['n_excluded_failed']} | "
+                         f"{_f(it['delta_recall_union'])} | "
                          f"[{_f(it['ci'][0])}, {_f(it['ci'][1])}] | **{it['verdict']}** | "
                          f"{ax['mcnemar_b']}/{ax['mcnemar_c']}, {ax['p']:.3f} |")
         lines.append("")
