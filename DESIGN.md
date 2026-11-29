@@ -23,7 +23,7 @@ CI에 붙이는 보안 정적 분석 규칙(Semgrep/Opengrep 규칙, CodeQL 쿼�
 ## 1. 배경과 동기
 
 - SAST 도구의 탐지 성능에 관한 실증 연구는 이미 여럿 있다(§5). 그러나 대부분 **도구 단위**(예: "도구 X가 CVE의 몇 %를 찾는가")를 평가한다. 실무에서 실제로 결정하는 것은 **정책 단위**다. 어떤 규칙 세트를 켤지, 어떤 심각도부터 PR을 막을지, 전체 스캔을 할지 변경분(diff)만 볼지를 정한다. 정책 단위의 탐지-마찰 트레이드오프를 공개 데이터로 재현할 수 있게 측정한 자료는 드물다. ⚠️ 미확인: 체계적 문헌 조사 전이다(v0.1 과제).
-- 개발자가 정적 분석 도구를 꺼리는 주요 이유로 오탐과 경고 표시 방식이 꼽혀 왔다(Johnson et al., ICSE 2013 ✅ 게재처). Google의 경험 보고는 "개발자가 아무 조치도 하지 않은 경고"를 **유효 오탐(effective false positive)**으로 정의했다(Sadowski et al., CACM 2018 🔎). 흔히 인용되는 "10% 기준"의 원문 근거는 아직 확인하지 못했다 ⚠️. 그래서 이 문서는 어떤 판정 규칙이나 가중치(λ)의 근거로도 10% 기준을 쓰지 않는다. 이 프로젝트는 이 "마찰" 개념을 공개 데이터로 측정할 수 있는 대리 지표(proxy)로 바꾸려 한다.
+- 개발자가 정적 분석 도구를 꺼리는 주요 이유로 오탐과 경고 표시 방식이 꼽혀 왔다(Johnson et al., ICSE 2013 ✅ 게재처). Google의 경험 보고는 "개발자가 아무 조치도 하지 않은 경고"를 **유효 오탐(effective false positive)**으로 정의했다(Sadowski et al., Tricorder, ICSE 2015 ✅ 원문). 같은 논문은 코드 리뷰 시점 분석에 "very low effective false positive rate (< 10%)"를 강제하고, 분석기의 "not-useful rate"가 10% 이상이면 보호 관찰, 25%를 넘으면 즉시 끌 수 있다고 적는다 ✅. 각주는 이 10% 기준이 Coverity 등 다른 분석 플랫폼과 같다고 밝힌다 ✅. 다만 이것은 한 회사의 내부 운영 기준이고, 개발자 피드백(Not useful 클릭)으로 잰 값이다. 이 프로젝트의 eFPR은 판정자 판단으로 잰 값이라 정의가 다르다. 그래서 10% 기준은 **비교 참고선**으로만 결과 그림에 표시하고, 가설 판정 규칙이나 λ의 근거로는 쓰지 않는다. 이 프로젝트는 이 "마찰" 개념을 공개 데이터로 측정할 수 있는 대리 지표(proxy)로 바꾸려 한다.
 - 합성 벤치마크(OWASP Benchmark, NIST Juliet)의 점수와 실제 CVE 탐지율 사이에는 큰 차이가 보고되었다. 예: Java SAST 도구는 합성 벤치마크에서 잘 작동하지만 실제 취약점은 12.7%만 탐지했다는 보고가 있다(Li et al., ESEC/FSE 2023 ✅ 초록). 이 프로젝트는 두 종류의 평가를 **같은 규칙, 같은 설정**으로 함께 보고해 이 차이를 정책 수준에서 드러낸다.
 
 ## 2. 연구 질문과 가설
@@ -40,7 +40,7 @@ CI에 붙이는 보안 정적 분석 규칙(Semgrep/Opengrep 규칙, CodeQL 쿼�
 
 ### 2.2 가설과 판정 규칙 (사전 등록)
 
-**사전 등록 절차**: 아래 가설, 판정 규칙, 주요 비교 목록(§7.6), 표본 크기(§6.1, §6.3)를 OSF Registries 등 공개 사전 등록 서비스에 등록한다 ⚠️(서비스 선택 미정). 등록은 **test 세트에 처음 도구를 실행하기 전**에 한다(v0.1 DoD의 선행 조건). 등록일과 등록 URL을 이 절에 적는다. 등록 이후 바뀐 내용은 "등록 후 변경"으로 표시하고 탐색적 분석으로 따로 보고한다.
+**사전 등록 절차**: 아래 가설, 판정 규칙, 주요 비교 목록(§7.6), 표본 크기(§6.1, §6.3)를 **OSF Registries**에 등록한다(결정, 2026-11-29). 공개 시각 기록이 남고 연구 분야를 가리지 않는 공개 등록 서비스이기 때문이다. 서비스의 현행 이용 조건은 등록 시점에 다시 확인한다. 등록은 **test 세트에 처음 도구를 실행하기 전**에 한다(v0.1 DoD의 선행 조건). 등록일과 등록 URL을 이 절에 적는다. 등록 이후 바뀐 내용은 "등록 후 변경"으로 표시하고 탐색적 분석으로 따로 보고한다.
 
 **판정 결과는 세 가지다**: 지지(supported) / 기각(rejected) / 결론 없음(inconclusive). 모든 CI는 프로젝트 단위 클러스터 부트스트랩 95% CI(§7.6)다. 기본 매칭 기준은 (func, family)(§6.4)이고, 사람이 검증한 하위 집합(§6.5)에서도 같은 판정을 반복한다. 두 결과가 다르면 둘 다 보고한다.
 
@@ -97,18 +97,18 @@ CI에 붙이는 보안 정적 분석 규칙(Semgrep/Opengrep 규칙, CodeQL 쿼�
 | MoreFixes | `JafarAkhondali/Morefixes` | 수정분 MIT(CVEfixes 기반)/Apache-2.0(Prospector 기반), GHSA 데이터 CC BY 4.0, NVD는 공공 서비스. Zenodo 레코드 license `cc-by-4.0` | ✅ (LICENSE.txt, Zenodo API) | CVEfixes 확장. 버전 DOI **10.5281/zenodo.20776007**(2026-06-20, `dump-2026-06-20.sql.gz` 3,472,298,400 B, `patch-files2026-06-20.zip` 3,000,621,180 B), 개념 DOI 10.5281/zenodo.11199119 ✅. 논문 DOI 10.1145/3663533.3664036, PROMISE 2024 ✅ | v0.2 규모 확대. **시간 홀드아웃 봉인 소스**(§6.1-6) |
 | SAP Project KB | `SAP/project-kb` | Apache-2.0(`vulnerability-data/**` 등) + **CC0-1.0**(`**/**.yaml` 등). REUSE.toml에 두 지정이 `precedence = "aggregate"`로 함께 있다 | ✅ (REUSE.toml) | 오픈소스 취약점 ↔ 수정 커밋(주로 Java) ⚠️ 수동 검증 범위 미확인. `vulnerability-data/` 아래 YAML 파일은 두 경로 패턴에 모두 걸린다. 둘 다 허용적 라이선스라 사용에는 지장이 없으나, 데이터 카드에는 두 라이선스를 모두 적는다 ⚖️ | v0.3 Java 고품질 하위 집합 |
 | GitHub Advisory Database | `github/advisory-database` | CC BY 4.0 | ✅ | OSV 형식 권고문. `references`에 수정 커밋 URL이 있는 경우가 있음 | CWE, 심각도, 패키지 교차 확인 |
-| OSV 스키마/서비스 | `ossf/osv-schema`, `google/osv.dev` | Apache-2.0(코드/스키마) | ✅ | 권고문 형식과 조회 API. **데이터의 출처별 라이선스는 별도** ⚠️ | 메타데이터 정규화 |
+| OSV 스키마/서비스 | `ossf/osv-schema`, `google/osv.dev` | Apache-2.0(코드/스키마) | ✅ | 권고문 형식과 조회 API. **데이터 라이선스는 출처별로 다르다** ✅(`google/osv.dev` `docs/data.md`): GitHub·PyPA·Go·PSF 등은 CC BY 4.0, RustSec·GSD 등은 CC0 1.0, Ubuntu는 **CC BY-SA 4.0**. 이 프로젝트는 GHSA·PyPA(CC BY 4.0)만 쓰고, 동일조건(SA) 출처는 쓰지 않는다 | 메타데이터 정규화 |
 | Big-Vul (MSR 2020) | `ZeoVan/MSR_20_Code_vulnerability_CSV_Dataset` | MIT(저장소) | ✅ (저장소), 데이터 조건 ⚠️ | C/C++. 함수 레이블 정확도 보고: Chen et al.(DiverseVul, RAID 2023) 수치 재인용 25.0%(PrimeVul Table I) ✅, Croft et al.(ICSE 2023) 표본 정확도 0.543(n=70) ✅ | **사용 안 함. 사유는 C/C++ 비범위 하나뿐이다**(잡음은 CVEfixes에도 비슷하게 보고되었으므로 제외 사유로 쓰지 않는다) |
 | ReposVul | `Eshe0922/ReposVul` | **라이선스 미표시**(GitHub API `null`) | ✅ (라이선스 없음 확인) | 저장소 단위 데이터셋(ICSE 2024 Challenge Track 🔎) | **복사 금지**, 링크만 |
-| CrossVul | — | ⚠️ 미확인 | ⚠️ | 다언어. 함수 레이블 정확도 47.8%(Chen et al. 수치, PrimeVul Table I 재인용) ✅ | 라이선스 확인 전 사용 안 함 |
+| CrossVul | Zenodo 10.5281/zenodo.4734050("Cross-Language Vulnerability Dataset with File Changes and Commit Messages", 2021-05-03) | CC BY 4.0(레코드 라이선스) | ✅ | 다언어. 함수 레이블 정확도 47.8%(Chen et al. 수치, PrimeVul Table I 재인용) ✅. 파일 본문을 담으므로 CVEfixes와 같은 제3자 코드 문제가 있다 | v0.x 사용 안 함(CVEfixes·MoreFixes로 충분하고 레이블 정확도가 더 낮음). v0.5 이후 교차 확인용 후보 |
 
 ### 4.2 합성(정답 레이블) 벤치마크
 
 | 벤치마크 | 저장소 | 라이선스 | 확인 | 비고 |
 |---|---|---|---|---|
 | OWASP Benchmark (Java) | `OWASP-Benchmark/BenchmarkJava` | **GPL-2.0** | ✅ | 최신 GitHub 릴리스 태그 `1.2beta`(2016-10-01) ✅. 저장소는 계속 갱신됨(2026-11 푸시) ✅. **v1.2 테스트 케이스 2,740개** ✅(공식 페이지). 정답 CSV(`expectedresults-*.csv`) 형식은 ⚠️ 체크아웃 후 확인 |
-| OWASP Benchmark (Python) | `OWASP-Benchmark/BenchmarkPython` | **GPL-3.0** | ✅ | 릴리스 태그 없음 ✅. 커밋 SHA로 고정. 공식 페이지는 **v0.1을 "preliminary release"로, 테스트 케이스 1,230개**로 적는다 ✅. 고정 SHA의 실제 수는 체크아웃 후 기재 ⚠️ |
-| OWASP BenchmarkUtils | `OWASP-Benchmark/BenchmarkUtils` | GPL-3.0 | ✅ | 공식 스코어카드 생성기(Maven 플러그인 🔎). 우리 채점기 결과와 교차 검증에만 쓴다 |
+| OWASP Benchmark (Python) | `OWASP-Benchmark/BenchmarkPython` | **GPL-3.0** | ✅ | 릴리스 태그 없음 ✅. 커밋 SHA로 고정. 공식 페이지는 **v0.1을 "preliminary release"로, 테스트 케이스 1,230개**로 적는다 ✅. 고정 후보 SHA `f1291485808b66e20ddb6b01b10dc71b3df8c8ba`(main, 2026-11-29)의 `expectedresults-0.1.csv`: 1,230행(실제 취약 452, 비취약 778), 범주 14개 ✅. Java `expectedresults-1.2.csv`(SHA `10dfcc54ad02dcfcb358b0ba4a0fef8c919a6d17`): 2,740행(취약 1,415, 비취약 1,325), 범주 11개 ✅. 형식은 둘 다 `# test name, category, real vulnerability, cwe, Benchmark version: …` 머리줄 + `BenchmarkTest00001,pathtraver,true,22` ✅ |
+| OWASP BenchmarkUtils | `OWASP-Benchmark/BenchmarkUtils` | GPL-3.0 | ✅ | 공식 스코어카드 생성기. 매칭 규칙(`BenchmarkScore.compare`, SHA `a52d37ee`) ✅: 테스트 케이스별로 **경고 CWE == 정답 CWE**이면 일치. 예외는 정답 564일 때 89 허용, CodeQL·AppScan·Veracode는 정답 328일 때 327 허용. 우리 채점기는 이 규칙을 그대로 옮기고(코드는 복사하지 않음, GPL), 결과를 교차 검증한다 |
 | NIST SARD Juliet | samate.nist.gov | C/C++ 1.3: 미국 내 저작권 보호 대상 아님(퍼블릭 도메인) 🔎, C# 1.3: CC0 1.0 🔎, SARD test suite #111: "not subject to copyright protection and is in the public domain" + CC0 1.0 ✅(28,881 케이스, 112 CWE. 어느 언어판인지는 페이지 기준 ⚠️ 재확인), **#109 "Juliet Java 1.3 with extra support": 라이선스 문구 없음** ✅(없음 확인) | ✅/⚠️ | v0.3 Java 보조 세트 후보. Java판의 라이선스를 원문으로 확인하기 전에는 사용하지 않음 |
 
 OWASP Benchmark 점수 정의: 점수는 Youden 지수((sensitivity + specificity) − 1 = TPR − FPR)를 0~100으로 정규화한 값이다 ✅(공식 scoring 탭). 보고 표의 합계 행이 "Average TPR | Average FPR | Average Score"이므로 범주 평균으로 합산한다 ✅. 다만 평균 공식이 명시되어 있지는 않다(동일 가중 평균은 표 구조에서 추론) 🔎. 우리 지표 정의는 §7.2.
@@ -148,7 +148,7 @@ OWASP Benchmark 점수 정의: 점수는 Youden 지수((sensitivity + specificit
    - (a) v0.1 공개 전에 Semgrep, Inc.에 연구 목적 사용과 결과 공개 허가를 문의한다(v0.0 과제).
    - (b) **허가를 받으면**: 현행 `semgrep-rules`(고정 SHA)를 공개 결과의 주 규칙 세트로 쓴다.
    - (c) **허가를 받지 못하면(대안 경로)**: 공개 결과의 Semgrep 계열은 **라이선스 변경 전 스냅샷**(`semgrep-rules@0f5a85ce`, 2024-12-13, LGPL-2.1 + Commons Clause ✅)만 쓴다. `opengrep/opengrep-rules`는 같은 커밋에서 갈라져 archived된 사본이라 따로 쓰지 않는다(§4.3).
-     - 이 스냅샷은 **2024-12에 동결된 규칙**이다. 최신 CodeQL 쿼리와 바로 비교하면 시점 불일치가 생긴다. 그래서 대안 경로에서는 두 가지 비교를 구분해 보고한다. **시점 정합 비교**: CodeQL 쿼리 팩도 2024-12 무렵 릴리스로 고정하고, 엔진은 그 시점 규칙과 호환되는 버전을 쓴다(⚠️ 호환 버전은 v0.0에서 확인). **현행 비교**: 동결 스냅샷과 현행 CodeQL을 비교한다. 이때는 "동결 규칙"이라는 한계를 결과마다 표시한다.
+     - 이 스냅샷은 **2024-12에 동결된 규칙**이다. 최신 CodeQL 쿼리와 바로 비교하면 시점 불일치가 생긴다. 그래서 대안 경로에서는 두 가지 비교를 구분해 보고한다. **시점 정합 비교**: CodeQL 쿼리 팩도 2024-12 무렵 릴리스로 고정하고, 엔진은 그 시점 규칙과 호환되는 버전을 쓴다. 후보는 스냅샷 직전 릴리스인 **Semgrep v1.100.0**(2024-12-13T00:51Z, 스냅샷 커밋 09:04Z보다 앞섬 ✅)과 **CodeQL CLI v2.20.0**(2024-12-09 ✅, `github/codeql-cli-binaries` 릴리스). 실제로 오류 없이 규칙을 읽는지는 v0.0 파일럿에서 확인한다 ⚠️(실험 항목). **현행 비교**: 동결 스냅샷과 현행 CodeQL을 비교한다. 이때는 "동결 규칙"이라는 한계를 결과마다 표시한다.
      - 동결 규칙의 결론은 "현재 CI 정책"이 아니라 "2024-12 시점 공개 규칙"에 대한 결론으로 범위를 한정한다(외적 타당도 위협, §12).
      - 현행 `semgrep-rules`의 결과는 사용자가 로컬에서 재현하는 경로만 제공하고 공개하지 않는다.
    - (d) **최악의 경우(Semgrep 계열 결과를 전혀 공개할 수 없음)**: 공개 결과는 CodeQL + Bandit/gosec + grep 기준선으로 줄어든다. 이때도 RQ1(fix-sensitive recall), RQ3(마찰 측정법), RQ4(CodeQL 스위트 × 임계값 정책 공간)의 방법론적 기여는 유지된다. 반면 H4(엔진 간 조합)는 검정할 수 없게 된다. 이 시나리오를 열린 질문(§15)에 둔다.
@@ -163,7 +163,7 @@ OWASP Benchmark 점수 정의: 점수는 Youden 지수((sensitivity + specificit
    - CLI 바이너리는 재배포하지 않는다. Dockerfile은 사용자가 약관에 동의하고 직접 내려받는 단계를 둔다. 결과 데이터 공개를 명시적으로 금지하는 조항은 없다 ✅. 쿼리(MIT)는 저작권 표시를 유지한다.
 4. **OWASP Benchmark(GPL)**: 저장소에 포함하지 않고 고정 SHA로 내려받는다. 정답 CSV에서 파생한 집계 결과만 공개한다. 테스트 케이스 코드 조각은 공개하지 않는다.
 5. **CVE 데이터(CC BY 4.0: CVEfixes 데이터, GHSA, MoreFixes의 GHSA 부분)**: 파생 정답(CVE ID ↔ 저장소/커밋/위치 목록)을 배포할 때 출처 표시와 변경 사실을 `NOTICE`와 데이터 카드에 적는다. CC BY 4.0과 MIT 코드를 섞지 않도록 데이터는 `data-cards/`와 릴리스 자산으로 분리하고 CC BY 4.0으로 배포한다.
-   - **제3자 코드와 개인정보 제거(수집 단계 변환)**: CVEfixes와 MoreFixes에는 제3자 소스 코드(변경 전후 파일 내용, diff, 메서드 본문)와 커밋 작성자 이름·이메일이 들어 있다 ⚠️(컬럼 목록은 덤프 스키마로 확인). Zenodo의 CC BY 4.0은 이 제3자 코드의 라이선스를 바꾸지 못한다. 그래서 `ingest` 단계에서 **허용 컬럼 목록(allowlist)** 방식으로 식별자(CVE ID, 저장소 URL, 커밋 SHA, 파일 경로, CWE, 공개일)만 남기고 나머지 컬럼은 버린다. 수정 위치 L은 원본 데이터의 diff가 아니라 **대상 저장소에서 직접 계산한 diff**(git CLI)로 만든다. 단위 테스트로 "ingest 산출물에 코드 본문·이메일·이름 컬럼이 없음"과 "이메일 정규식에 걸리는 값이 없음"을 검사한다.
+   - **제3자 코드와 개인정보 제거(수집 단계 변환)**: CVEfixes와 MoreFixes에는 제3자 소스 코드(변경 전후 파일 내용, diff, 메서드 본문)와 커밋 작성자·커밋터 이름과 커밋 메시지가 들어 있다 ✅. CVEfixes 수집 코드(`Code/collect_commits.py`, SHA `9283b50b`)의 컬럼: `commits`에 `author`, `committer`, `msg`, `file_change`에 `diff`, `diff_parsed`, `code_before`, `code_after`, `method_change`에 `code`, `signature`. MoreFixes 수집 코드(SHA `7e78f1b4`)도 같은 이름을 쓴다 ✅. 덤프의 실제 스키마가 수집 코드와 같은지는 v0.0 ingest에서 대조한다. Zenodo의 CC BY 4.0은 이 제3자 코드의 라이선스를 바꾸지 못한다. 그래서 `ingest` 단계에서 **허용 컬럼 목록(allowlist)** 방식으로 식별자(CVE ID, 저장소 URL, 커밋 SHA, 파일 경로, CWE, 공개일)만 남기고 나머지 컬럼은 버린다. 수정 위치 L은 원본 데이터의 diff가 아니라 **대상 저장소에서 직접 계산한 diff**(git CLI)로 만든다. 단위 테스트로 "ingest 산출물에 코드 본문·이메일·이름 컬럼이 없음"과 "이메일 정규식에 걸리는 값이 없음"을 검사한다.
    - 파생 정답에는 식별자와 위치(경로, 줄 범위, 함수 이름)만 넣는다.
 6. **CWE**: `specs/cwe/`에 CWE 데이터 파일(4.21)을 넣는 경우 MITRE 저작권 표시와 CWE Terms of Use 전문을 함께 넣는다 ✅(약관 조건). 넣지 않고 내려받는 방식을 기본으로 하고, 파생물(SAST 적용 가능 CWE 목록, 호환 대응표)에는 CWE ID만 쓴다.
 7. **SARIF 출력 정제**: 도구 SARIF에는 대상 코드 조각(`snippet`, `contextRegion`)이 들어간다. 공개 전에 코드 조각을 제거하고 위치 정보(경로, 줄, 지문)만 남긴다.
@@ -177,7 +177,7 @@ OWASP Benchmark 점수 정의: 점수는 Youden 지수((sensitivity + specificit
 | 항목 | 관련성 | 확인 |
 |---|---|---|
 | NIST SP 800-218 SSDF v1.1(2022-02 발행 ✅) | PW.7 "Review and/or Analyze Human-Readable Code to Identify Vulnerabilities and Verify Compliance with Security Requirements" ✅. 과제 PW.7.1 "Determine whether code review … and/or code analysis (tools are used to find issues in code, either in a fully automated way or in conjunction with a person) should be used, as defined by the organization." ✅, PW.7.2 "Perform the code review and/or code analysis based on the organization's secure coding standards, and record and triage all discovered issues and recommended remediations in the development team's workflow or issue tracking system." ✅. PW.8 "Test Executable Code to Identify Vulnerabilities and Verify Compliance with Security Requirements" ✅. 이 프로젝트는 PW.7.1의 "fully automated" 코드 분석(SAST in CI)의 효과와, PW.7.2의 "triage" 부담(마찰)을 측정한다 | ✅ (NIST 공식 SSDF 표 xlsx에서 추출). **SP 800-218 Rev.1 IPD(SSDF v1.2)**: 2025-12-17 공개, 의견 수렴 2026-01-30 마감 ✅. Rev.1 최종본은 2026-11-29 기준 CSRC에서 찾지 못함(최종본 URL 404, SSDF 프로젝트 페이지는 여전히 v1.1을 정의 문서로 표기) ✅. 최종본이 나오면 PW.7 문구를 다시 대조한다 |
-| NIST IR 8397 | 최소 검증 기준(정적 분석 포함) | 🔎 (내용 미열람 ⚠️) |
+| NIST IR 8397, "Guidelines on Minimum Standards for Developer Verification of Software"(Black, Guttman, Okun, 2021-10) | 최소 검증 기법 11개 중 하나로 "Static code scanning to look for top bugs"(§2.3 "Use a code scanner to look for top bugs")를 권고하고, §3.6에 정적 분석 보충 설명을 둔다. 자동 검증으로 "static analysis does not report new weaknesses"를 확인하라고도 적는다 | ✅ (원문 PDF) |
 | SARIF 2.1.0 + Errata 01 | 도구 출력 공통 형식, `partialFingerprints`로 경고 추적(이 프로젝트는 지문을 1차 판정에 쓰지 않는다. §8.4) | ✅ |
 | CWE | 경고와 CVE의 취약점 유형 대응 | ✅ (버전과 약관은 §4.3) |
 | OpenSSF Scorecard SAST 검사 | "프로젝트가 SAST를 쓰는가"를 자동 판정. 이 프로젝트는 "쓰면 얼마나 효과적인가"를 보완한다 | ✅ |
@@ -189,13 +189,13 @@ OWASP Benchmark 점수 정의: 점수는 Youden 지수((sensitivity + specificit
 |---|---|---|---|
 | Li et al., "Comparison and Evaluation on Static Application Security Testing (SAST) Tools for Java", ESEC/FSE 2023 (DOI 10.1145/3611643.3616262) | 합성 벤치마크에서는 잘 작동하나 실제 Java 취약점은 12.7%만 탐지, 모든 도구를 합쳐도 70.9% 미탐 | ✅ (초록) | 도구 단위. 정책과 마찰은 다루지 않음 |
 | Lipp et al., "An Empirical Study on the Effectiveness of Static C Code Analyzers for Vulnerability Detection", ISSTA 2022 (DOI 10.1145/3533767.3534380) | 실제 C 프로그램 취약점의 47~80%를 놓침("miss in-between 47% and 80%") | ✅ (게재처, 초록) | C 중심. 우리는 v0.x에서 C/C++ 제외 |
-| Charoenwet et al., "An Empirical Study of Static Analysis Tools for Secure Code Review", ISSTA 2024 (arXiv 2407.12241) | 취약점 도입 커밋(VCC) 기반. 단일 SAST가 52%의 VCC에서 취약 함수에 경고(초록), 여러 SAST의 경고를 합치면 함수 단위 탐지율 78%(서론: "Combining warnings from multiple SASTs can achieve a higher vulnerability detection rate, i.e., 78% at the function level"). 초록에는 "22% of VCCs remain undetected"로 표현 | ✅ (초록 + 서론. 본문 표 번호는 ⚠️) | 코드 리뷰 시점 평가는 같은 방향. 우리는 정책 공간과 마찰(차단)을 추가. VCC 데이터의 라이선스는 ⚠️ 미확인(H5 후보, §6.6) |
+| Charoenwet et al., "An Empirical Study of Static Analysis Tools for Secure Code Review", ISSTA 2024 (arXiv 2407.12241) | 취약점 도입 커밋(VCC) 기반. 단일 SAST가 52%의 VCC에서 취약 함수에 경고(초록), 여러 SAST의 경고를 합치면 함수 단위 탐지율 78%(서론: "Combining warnings from multiple SASTs can achieve a higher vulnerability detection rate, i.e., 78% at the function level"). 초록에는 "22% of VCCs remain undetected"로 표현 | ✅ (초록, 서론, 결과 절. 52%는 Flawfinder의 시나리오 S5 "1Fn-Any", 78%는 다섯 도구 합집합 541 VCC. 시나리오 정의는 Table 4, 도구별 탐지율은 Figure 3) | 코드 리뷰 시점 평가는 같은 방향. 우리는 정책 공간과 마찰(차단)을 추가. VCC 데이터는 Zenodo 10.5281/zenodo.12653656, CC BY 4.0 ✅(H5 후보, §6.6) |
 | Johnson et al., "Why Don't Software Developers Use Static Analysis Tools to Find Bugs?", ICSE 2013 (DOI 10.1109/ICSE.2013.6606613) | 개발자 인터뷰. 오탐과 경고 표시 방식이 장애물 | ✅ (게재처) / 🔎 (세부 내용) | 마찰 개념의 근거 |
-| Sadowski et al., "Tricorder", ICSE 2015; "Lessons from Building Static Analysis Tools at Google", CACM 2018 | 유효 오탐 정의, "Not useful" 피드백 운영 | 🔎 (10% 기준 원문 ⚠️: CACM 페이지 자동 접근 차단, Tricorder PDF 텍스트 추출 실패) | 내부 피드백 데이터가 없는 공개 환경에서 대리 지표로 대체. **10% 기준은 판정 규칙이나 λ의 근거로 쓰지 않는다** |
+| Sadowski et al., "Tricorder", ICSE 2015; "Lessons from Building Static Analysis Tools at Google", CACM 2018 | 유효 오탐 정의, "Not useful" 피드백 운영. Tricorder: 코드 리뷰 분석은 유효 오탐 < 10%, not-useful rate ≥ 10%면 보호 관찰, > 25%면 끌 수 있음, 10%는 Coverity 등과 같은 기준(각주) | ✅ (Tricorder 원문 PDF. CACM 2018 원문은 자동 접근 차단으로 미열람) | 내부 피드백 데이터가 없는 공개 환경에서 대리 지표로 대체. **10% 기준은 그림의 참고선으로만 쓰고, 판정 규칙이나 λ의 근거로 쓰지 않는다**(정의가 다름, §1) |
 | Bhandari et al., "CVEfixes", PROMISE 2021 (DOI 10.1145/3475960.3475985) | CVE 수정 커밋 자동 수집 | ✅ (DOI, README) | 정답 데이터 출처 |
 | Akhoundali et al., "MoreFixes: A Large-Scale Dataset of CVE Fix Commits Mined through Enhanced Repository Discovery", PROMISE 2024 (DOI 10.1145/3663533.3664036) | CVEfixes 확장, 수집 범위 확대 | ✅ (DOI, 게재처) | 정답 데이터 출처 |
 | Chen et al., "DiverseVul", RAID 2023 (arXiv 2304.00409) | 기존 데이터셋 취약 함수 레이블을 수동 표본 검증. DiverseVul 60%, CVEfixes·BigVul·CrossVul 합집합보다 24%p 정확(서론) | ✅ (게재처, 서론) | **CVEfixes 레이블 잡음의 1차 근거**(§6.5) |
-| PrimeVul 논문, "Vulnerability Detection with Code Language Models: How Far Are We?" (arXiv 2403.18624, 제목·저자 ⚠️ 재확인) | Table I에 Chen et al. 수치 재인용: BigVul 25.0%, CrossVul 47.8%, **CVEFixes 51.7%**, DiverseVul 60.0% | ✅ (Table I과 각주 "Refers to label accuracy numbers in Chen et al.") / 게재처 ⚠️(ICSE 2025로 알려졌으나 arXiv 페이지에 표기 없음) | 데이터셋별 수치의 출처 |
+| Ding et al.(PrimeVul), "Vulnerability Detection with Code Language Models: How Far Are We?", ICSE 2025, DOI 10.1109/ICSE55347.2025.00038 (arXiv 2403.18624) ✅ | Table I에 Chen et al. 수치 재인용: BigVul 25.0%, CrossVul 47.8%, **CVEFixes 51.7%**, DiverseVul 60.0% | ✅ (Table I과 각주 "Refers to label accuracy numbers in Chen et al.". 게재처·저자는 arXiv 주석과 Crossref) | 데이터셋별 수치의 출처 |
 | Croft et al., "Data Quality for Software Vulnerability Datasets", ICSE 2023 (arXiv 2301.05456) | "20-71% of vulnerability labels to be inaccurate". Big-Vul 표본 정확도 0.543(n=70, Table III). Table IV의 Big-Vul 오류 유형: Irrelevant 25%, Cleanup 28.1%, Inaccurate 46.9% | ✅ (초록, Table III/IV) | 레이블 잡음 대응(§6.5)의 근거. 이전 판의 "Big-Vul 유효 레이블 약 25%"는 출처를 잘못 연결한 것이었다(25.0%는 Chen et al.의 정확도 수치, 25%는 Croft et al.의 오류 유형 비율) |
 | Fan et al., Big-Vul, MSR 2020 | C/C++ CVE-커밋 데이터셋 | 🔎 | 관련 데이터셋(비범위) |
 
@@ -230,7 +230,7 @@ G3  마찰 정답: PR 재생 표본 + 경고 표본의 사람 판정(TP / FP / �
      - hunk 안에서 삭제·변경된 줄: **그 hunk의 V⁺ 쪽 줄 범위 전체**(교체된 줄들). V⁺ 쪽이 비어 있으면(순수 삭제) 삭제 지점 바로 앞뒤의 V⁺ 줄.
      - 파일 이름이 바뀌면 새 경로로 대응한다. 파일이 삭제되면 대응 없음(빈 집합).
    - 함수 단위 대응: V⁻ 함수 f의 대응은 V⁺에서 **같은 정규화 이름(클래스/모듈 경로 포함)**의 함수다. 없으면 map_c(f의 줄)을 포함하는 V⁺ 함수로 대신한다.
-   - 함수 경계는 언어별 파서(tree-sitter 후보 ⚠️ 라이선스 확인)로 계산한다.
+   - 함수 경계는 언어별 파서로 계산한다. 후보 tree-sitter(`tree-sitter/tree-sitter`, `py-tree-sitter`, 문법 `tree-sitter-python`·`-javascript`·`-typescript`·`-java`·`-go`)는 모두 MIT ✅.
    - map_c는 Recall_fix와 잔존 판정(§7.1), PR 재생의 신규 경고 판정(§7.3)에 **공통으로** 쓴다(§8.4).
 4. **사람 검증(표본)**: 언어별로 무작위 **200건**을 사람이 검토한다(목표: 비율 p≈0.5에서 95% CI 반폭 ≈ ±6.9%p. 1.96·√(0.25/200) ≈ 0.069. 비교: 100건이면 ±9.8%p). 판정 항목은 다음과 같다.
    - (a) 커밋이 실제로 그 CVE의 수정인가.
@@ -244,7 +244,7 @@ G3  마찰 정답: PR 재생 표본 + 경고 표본의 사람 판정(TP / FP / �
 
 ### 6.2 G2: 합성 정답
 
-- OWASP Benchmark의 정답 CSV(테스트 케이스, 범주, 실제 취약 여부, CWE)를 그대로 쓴다. 도구 경고는 테스트 케이스 파일 단위로 매칭하고, 범주는 **경고의 CWE가 테스트 케이스의 CWE와 같거나 CWE 대응표상 호환될 때**만 일치로 본다(공식 스코어카드와 같은 원칙 🔎. 세부 규칙은 BenchmarkUtils 코드 확인 후 맞춘다 ⚠️).
+- OWASP Benchmark의 정답 CSV(테스트 케이스, 범주, 실제 취약 여부, CWE)를 그대로 쓴다. 도구 경고는 테스트 케이스 파일 단위로 매칭하고, 범주는 **경고의 CWE가 테스트 케이스의 CWE와 같거나 CWE 대응표상 호환될 때**만 일치로 본다(공식 스코어카드 규칙 ✅: CWE 정확 일치 + 564←89, CodeQL 등의 328←327 예외, §4.2). 이 경우 cwe 매칭은 §6.4의 `family`가 아니라 **BenchmarkUtils와 같은 strict + 예외 목록**을 쓴다. 공식 점수와 비교할 수 있게 하기 위해서다.
 - 공식 BenchmarkUtils 결과와 우리 채점기 결과를 같은 SARIF로 교차 검증한다(차이가 있으면 원인을 문서화).
 
 ### 6.3 G3: 마찰 정답 (PR 재생 + 사람 판정)
@@ -292,7 +292,7 @@ G3  마찰 정답: PR 재생 표본 + 경고 표본의 사람 판정(TP / FP / �
 ### 6.6 취약점 도입 커밋(VCC) 정답 (H5용, 보류)
 
 - CVEfixes와 MoreFixes는 **수정 커밋**만 제공한다. diff 범위 정책의 탐지율(H5)을 재려면 취약점을 **도입한** 커밋이 필요하다.
-- 후보: (a) Charoenwet et al.(ISSTA 2024)의 VCC 데이터(815 VCC, C/C++). 공개 여부와 라이선스는 ⚠️ 미확인이고, C/C++라 v0.x 범위 밖이다. (b) SZZ 계열 알고리즘(V-SZZ 등)으로 자동 추정하고 사람 검증 표본으로 정확도를 측정한다.
+- 후보: (a) Charoenwet et al.(ISSTA 2024)의 VCC 데이터(815 VCC, C/C++). Zenodo 10.5281/zenodo.12653656에 CC BY 4.0으로 공개되어 있다 ✅. 그러나 C/C++라 v0.x 범위 밖이다. (b) SZZ 계열 알고리즘(V-SZZ 등)으로 자동 추정하고 사람 검증 표본으로 정확도를 측정한다.
 - VCC 소스와 그 검증 방법을 확정하기 전까지 **H5는 보류**하고 판정 규칙을 등록하지 않는다. diff 범위 정책의 마찰 지표(Alerts per PR 등)는 VCC 없이도 측정하므로 RQ3/RQ4에는 포함한다. 다만 diff 정책의 탐지율은 "full 스캔 결과를 V⁻의 변경 파일로 제한한 근사"로만 보고하고, 이것이 도입 시점 탐지율이 아님을 명시한다.
 
 ## 7. 평가 지표 정의
@@ -312,11 +312,11 @@ G3  마찰 정답: PR 재생 표본 + 경고 표본의 사람 판정(TP / FP / �
 - **항등식**: Recall_loc = Recall_fix + RAR. 세 지표는 같은 정의에서 나오므로 항상 맞아떨어진다. 이전 판의 "Fixed-version FP Rate"는 RAR로 대체했다. 분모가 CVE 수이므로 FP 비율이 아니라 **CVE 단위 잔존 비율**이다.
 - **Persistence Ratio** Pers(π) = RAR / Recall_loc (Recall_loc > 0일 때). 위치는 맞지만 수정과 무관하게 계속 울리는 탐지의 비중이다(H2).
 - **잔존 경고의 해석**: 잔존은 (i) 규칙이 수정과 무관한 패턴을 잡았거나, (ii) 수정이 불완전했거나, (iii) 수정이 규칙이 모르는 방식(예: 커스텀 정제 함수)이었다는 뜻일 수 있다. 잔존 경고 표본을 사람이 판정해 (i)~(iii) 비율을 보고한다(G3 풀에 포함).
-- **지문 민감도 분석**: SARIF `partialFingerprints`(CodeQL `primaryLocationLineHash` ✅ 키 존재)와 자체 지문(규칙 ID + 정규화 줄 텍스트 + 함수 이름)으로 같은 지표를 다시 계산해 차이를 보고한다. 1차 지표는 아니다.
+- **지문 민감도 분석**: SARIF `partialFingerprints`(CodeQL `primaryLocationLineHash` ✅. 줄 텍스트 기반 롤링 해시라 수정이 줄을 바꾸면 값이 바뀐다 ✅, §8.4)와 자체 지문(규칙 ID + 정규화 줄 텍스트 + 함수 이름)으로 같은 지표를 다시 계산해 차이를 보고한다. 1차 지표는 아니다.
 - **우연 수준 대비 초과 재현율**: Excess_loc(π) = Recall_loc(π) − E[Recall_loc^perm(π)]. E[·]는 치환 기준선 B1(§8.3)의 기대값이다. 모든 Recall 표에 우연 수준을 함께 싣는다.
 - **규칙 선행 재현율(누수 통제, 공동 1차)**: 경고 a마다 규칙 생성일 born(a)를 붙인다. born(a)는 규칙 파일(Semgrep YAML, CodeQL `.ql`)이 규칙 저장소에 처음 추가된 커밋 날짜다(`git log --follow --diff-filter=A`). CVE 공개일 pub(c)(NVD/GHSA)와 비교한다.
   - Det_fix^pre(π, c)는 born(a) < pub(c)인 경고 a만으로 계산한 Det_fix다. **Recall_fix^pre**를 Recall_fix와 함께 **공동 1차 지표**로 보고한다.
-  - **픽스처 누수 표시**: 규칙의 테스트 파일(Semgrep 규칙 옆 테스트 파일, CodeQL `ql/*/ql/test/` 등 ⚠️ 경로 확인)에 (i) 해당 CVE ID 문자열이 있거나, (ii) 대상 저장소 이름이 있거나, (iii) V⁻의 L_c 코드와 정규화 후 연속 3줄 이상 일치하는 부분이 있으면 그 탐지를 `fixture-leak`으로 표시한다. 표시된 탐지를 뺀 재현율도 보고한다.
+  - **픽스처 누수 표시**: 규칙의 테스트 파일(Semgrep: 규칙 YAML과 **같은 디렉터리의 같은 이름, 다른 확장자** 파일. 예 `python/lang/security/audit/conn_recv.yaml` ↔ `conn_recv.py` ✅. CodeQL: `<lang>/ql/test/` 아래 `query-tests`, `library-tests`, `experimental` 등 ✅)에 (i) 해당 CVE ID 문자열이 있거나, (ii) 대상 저장소 이름이 있거나, (iii) V⁻의 L_c 코드와 정규화 후 연속 3줄 이상 일치하는 부분이 있으면 그 탐지를 `fixture-leak`으로 표시한다. 표시된 탐지를 뺀 재현율도 보고한다.
   - 규칙 파일이 이동·분할되면 생성일이 잘못될 수 있다. 표본 100건을 사람이 확인해 오류율을 보고한다.
 - CWE별, 언어별, 프로젝트별로 분해한다. 프로젝트 하나가 CVE를 많이 가지면 지표를 지배하므로 **프로젝트 가중 재현율**(프로젝트별 재현율의 평균)을 함께 보고한다.
 
@@ -368,7 +368,7 @@ PR 재생 표본 R. PR r마다 base→head 줄 대응 map_r(§6.1-3과 같은 �
 | **False Block Rate (FBR)** | 차단된 PR 중 **차단 경고에 TP-sec이 하나도 없는** PR의 비율. unjust_π(r) = ∏_{a∈B_π(r)} 𝟙[label(a) ≠ TP-sec]. 판정되지 않은 경고의 label은 층별 p̂_h로 다중 대치(M=50)한다. 같은 PR 안의 같은 규칙 경고는 상관이 크므로 (PR, 규칙) 묶음당 레이블 하나를 뽑는 변형을 민감도 분석으로 함께 낸다. 대치 간 분산과 클러스터 부트스트랩 분산은 Rubin 규칙으로 합친다 |
 | **False Blocks per 100 PRs (FB/100)** | 100 · BR · FBR. 팀이 체감하는 "근거 없는 차단" 빈도 |
 | **CI Overhead** | Δt(π, r) = 정책을 **실제 구성으로** 실행한 벽시계 시간(분석 + DB 생성). 사후 필터가 아니라 §8.1의 시간 측정 하위 표본에서 정책별로 따로 실행해 얻는다. 중앙값, p95. 참조 하드웨어에서 측정 |
-| **Suppression Density** | 대상 저장소의 현재 HEAD에서 도구별 억제 주석 수 / KLOC. 채굴 토큰(✅ 각 도구 문서): Semgrep `nosemgrep`(규칙 지정 `nosemgrep: <namespace.rule-id>`, 레거시 `nosem`은 deprecated), Bandit `# nosec`(테스트 지정 `# nosec B602, B607`), gosec `#nosec G402`와 **`//gosec:disable G101`**. CodeQL은 표준 인라인 억제 주석이 없어(⚠️ 미확인) 집계하지 않는다. 이미 SAST를 쓰는 저장소(Scorecard 기준)와 쓰지 않는 저장소를 비교한다 |
+| **Suppression Density** | 대상 저장소의 현재 HEAD에서 도구별 억제 주석 수 / KLOC. 채굴 토큰(✅ 각 도구 문서): Semgrep `nosemgrep`(규칙 지정 `nosemgrep: <namespace.rule-id>`, 레거시 `nosem`은 deprecated), Bandit `# nosec`(테스트 지정 `# nosec B602, B607`), gosec `#nosec G402`와 **`//gosec:disable G101`**. CodeQL은 언어별 `AlertSuppression.ql`(`@kind alert-suppression`)이 주석 안의 `lgtm[...]`와 `codeql[...]`을 억제 표시로 인식한다 ✅(`github/codeql` `shared/util/codeql/util/suppression/AlertSuppression.qll`). 그래서 `codeql[<query-id>]`와 레거시 `lgtm[<query-id>]`도 집계한다. 이미 SAST를 쓰는 저장소(Scorecard 기준)와 쓰지 않는 저장소를 비교한다 |
 | **Suppression-weighted Rule Friction** | 규칙 ρ마다 억제 주석이 그 규칙 ID를 명시한 횟수. 공개 저장소에서 개발자가 실제로 끈 규칙을 보여 주는 관찰 지표다(규칙 ID가 명시된 억제만 집계) |
 
 **FBR 퇴화 대비**: 일반 PR의 신규 경고에서 TP-sec은 드물 것으로 예상된다. 그러면 대부분 정책에서 FBR ≈ 1이 되고 FB/100은 사실상 BR과 같아진다. 그래서 다음을 함께 보고한다.
@@ -381,7 +381,7 @@ PR 재생 표본 R. PR r마다 base→head 줄 대응 map_r(§6.1-3과 같은 �
 - 정책 공간 Π에서 각 π를 점 (x, y) = (FB/100, Recall_fix)로 놓는다. FBR 퇴화 시 x = BR(§7.3).
 - **두 축의 모집단이 다르다**: y는 CVE 스냅샷(E1), x는 별도의 마찰 표본 저장소(E3)에서 나온다. 같은 정책이라도 두 모집단의 코드 특성이 다르므로, 이 경계는 "같은 코드에서의 트레이드오프"가 아니라 **"CVE 집합에서의 탐지력과 일반 PR 흐름에서의 마찰을 나란히 놓은 것"**으로 해석한다(§12). 보조 분석으로, CVE 저장소 중 마찰 표본 조건도 만족하는 저장소의 PR 흐름에서 x를 다시 계산한 **동일 모집단 경계**를 v0.4에 낸다.
 - **파레토 경계** F = {π ∈ Π : ∄ π′ ∈ Π, x(π′) ≤ x(π) ∧ y(π′) ≥ y(π)이고 적어도 하나는 엄격}. 경계 소속의 불확실성은 부트스트랩 반복마다 경계를 다시 계산해 정책별 "경계 소속 확률"로 보고한다.
-- **정책 효용** U_λ(π) = Recall_fix(π) − λ · FB/100(π) / 100. λ는 "근거 없는 차단 1회가 놓친 CVE 몇 건만큼 나쁜가"를 나타내는 가중치다. 근거가 되는 공개 수치가 없으므로(§1, 10% 기준 미확인) λ ∈ {0.01, 0.1, 1}처럼 범위로 보고하고, 각 λ에서 최적 정책이 바뀌는 지점을 보여 준다.
+- **정책 효용** U_λ(π) = Recall_fix(π) − λ · FB/100(π) / 100. λ는 "근거 없는 차단 1회가 놓친 CVE 몇 건만큼 나쁜가"를 나타내는 가중치다. λ를 직접 정해 주는 공개 수치는 없다(Tricorder의 10%는 오탐률 운영 기준이지 차단 비용 대비 미탐 비용이 아니다, §1). 그래서 λ ∈ {0.01, 0.1, 1}처럼 범위로 보고하고, 각 λ에서 최적 정책이 바뀌는 지점을 보여 준다.
 - **조합 이득** ΔRecall_union(π₁, π₂) = Recall_fix(π₁ ∪ π₂) − max(Recall_fix(π₁), Recall_fix(π₂)). 마찰 쪽 ΔFB도 같은 방식으로 계산한다(H4).
 - **Marginal Recall per Friction**: 경계 위 인접 정책 사이의 Δy/Δx. 무릎점을 찾는다(H3).
 
@@ -425,12 +425,12 @@ E0 (v0.0)      규모 산정 파일럿(§13 v0.0)
 - **경고 집합 계산의 효율화**: 정책 공간의 대부분(심각도 임계값, 신뢰도 필터, 규칙 부분 집합)은 "가장 넓은 설정으로 한 번 실행 → 사후 필터"로 **경고 집합만** 계산한다. 이렇게 하면 도구 실행 횟수가 (도구 × 버전 × 스냅샷) 수로 제한된다. CodeQL은 `security-and-quality`를 한 번 실행하고 스위트별 쿼리 ID 목록으로 거르는 방식이 각 스위트를 따로 실행한 결과와 같은지 v0.1에서 표본 50개 스냅샷으로 검증한다 ⚠️. 다르면 스위트별로 따로 실행한다.
 - **시간 측정은 사후 필터로 하지 않는다(E3t)**: 사후 필터로 만든 정책의 실행 시간은 가장 넓은 설정의 시간이므로 좁은 정책의 실제 비용을 대표하지 못한다. 그래서 CI Overhead는 언어별 PR 50개 정도의 시간 측정 하위 표본에서 **정책별 실제 구성**으로 따로 실행해 잰다.
   - Semgrep: 정책의 규칙 부분 집합만 `--config`로 넘기고, diff 정책은 `--baseline-commit <base>`로 실행한다 ✅(옵션 존재).
-  - CodeQL: 스위트별로 `database analyze`를 따로 실행한다. DB 생성 시간은 스위트와 무관하므로 한 번 재고 각 정책에 더한다. CodeQL CLI에는 diff 전용 분석 모드가 없다고 보고 diff 정책의 CodeQL 시간은 full과 같게 둔다 ⚠️(diff 기반 분석 기능 유무는 v0.0에서 확인).
+  - CodeQL: 스위트별로 `database analyze`를 따로 실행한다. DB 생성 시간은 스위트와 무관하므로 한 번 재고 각 정책에 더한다. `codeql-action`에는 PR에서만 켜지는 **diff-informed analysis**가 있다 ✅(`src/diff-informed-analysis-utils.ts`, 기능 플래그 `DiffInformedQueries`, PR이 아니면 끔, PR diff 범위를 `pr-diff-range` JSON으로 넘김). 이것을 Action 밖에서 같은 방식으로 재현하는 공식 CLI 절차는 찾지 못했다 ⚠️. 그래서 diff 정책의 CodeQL 시간은 full과 같게 두는 **보수적 상한**으로 보고하고, 재현 절차가 확인되면 따로 잰다.
   - 측정은 참조 하드웨어(§10.2)에서 캐시를 비운 상태(cold)와 데운 상태(warm)로 각각 3회 하고 중앙값을 쓴다.
 - **diff 범위 정책의 경고 집합**: 전체 스캔 결과에서 base→head 변경 줄(map_r로 대응되지 않는 head 줄)에 걸치는 경고만 남겨 근사한다. Semgrep `--baseline-commit` 실행 결과와 같은지 E3t 표본으로 확인하고 차이를 보고한다.
 - **CodeQL 추출 모드**: v0.3 Java부터 `build-mode none`(Java 지원 ✅)과 `autobuild`의 추출 결과가 다를 수 있다. 그래서 추출 모드를 민감도 축으로 두고, Java 하위 표본에서 두 모드의 경고 집합과 Recall 차이를 보고한다. Python과 JS/TS는 `none`만 쓴다.
 - **실패 처리**: 도구 실행 실패(파싱 실패, 타임아웃, CodeQL 추출 실패)는 "경고 없음"으로 바꾸지 않는다. 실패로 따로 기록하고, 지표는 (a) 실패를 미탐으로 본 값과 (b) 실패를 제외한 값을 모두 보고한다. 타임아웃 기본값은 스냅샷당 30분이다.
-- **Pro 전용 규칙**: semgrep-rules에는 Semgrep CE에서 동작하지 않거나 축소 동작하는 규칙이 섞여 있을 수 있다 ⚠️. 실행 로그의 경고·오류 메시지로 그런 규칙을 식별해 목록과 비율을 보고하고, 정책 정의에서 "CE에서 실행된 규칙"만 집계한다.
+- **Pro 전용 규칙**: semgrep-rules에는 Semgrep CE에서 동작하지 않거나 축소 동작하는 규칙이 섞여 있을 수 있다(비율은 측정 항목 ⚠️, 첫 실측은 v0.0 파일럿). 실행 로그의 경고·오류 메시지로 그런 규칙을 식별해 목록과 비율을 보고하고, 정책 정의에서 "CE에서 실행된 규칙"만 집계한다.
 
 ### 8.2 정책 공간 Π (v0.1 초안)
 
@@ -447,11 +447,11 @@ E0 (v0.0)      규모 산정 파일럿(§13 v0.0)
 
 | 도구 | 원본 필드와 값 | 공통 등급 | 확인 |
 |---|---|---|---|
-| Semgrep 규칙 | `severity`: `CRITICAL` / `HIGH` / `MEDIUM` / `LOW`. 레거시 `ERROR` → HIGH, `WARNING` → MEDIUM, `INFO` → LOW | critical / high / medium / low | ✅(rule syntax 문서). 주의: CLI `--severity` 옵션 문서는 아직 `INFO, WARNING, ERROR`만 적는다 ✅. 그래서 필터는 CLI 옵션이 아니라 **SARIF 출력의 규칙 메타데이터로 사후 처리**한다. SARIF에 4등급이 어떻게 나타나는지는 ⚠️ v0.0에서 확인 |
+| Semgrep 규칙 | `severity`: `CRITICAL` / `HIGH` / `MEDIUM` / `LOW`. 레거시 `ERROR` → HIGH, `WARNING` → MEDIUM, `INFO` → LOW | critical / high / medium / low | ✅(rule syntax 문서). 주의: CLI `--severity` 옵션 문서는 아직 `INFO, WARNING, ERROR`만 적는다 ✅. 또 Semgrep의 SARIF 출력은 `defaultConfiguration.level`에 **CRITICAL과 HIGH를 둘 다 `error`로** 쓰고(MEDIUM·WARNING → `warning`, LOW·INFO → `note`) ✅(`src/osemgrep/reporting/Sarif_output.ml`, SHA `c4dbe9ee`), 규칙 속성에는 `security-severity`가 규칙 메타데이터에 있을 때만 들어간다 ✅. 그래서 SARIF만으로는 critical과 high를 나눌 수 없다. 공통 등급은 **고정 SHA의 규칙 YAML에서 규칙 ID로 `severity`를 찾아** 정하고, YAML을 찾지 못한 규칙만 SARIF level로 대신한다(error → high) |
 | CodeQL(보안 쿼리) | `security-severity` 점수: > 9.0 critical, 7.0–8.9 high, 4.0–6.9 medium, 0.1–3.9 low. 0.0이나 범위 밖은 보안 심각도 없음 | 그대로 | ✅(GitHub SARIF 문서) |
-| CodeQL(품질 쿼리, `security-severity` 없음) | `problem.severity`(`error` / `warning` / `recommendation`) ⚠️ 속성명 확인 | **보안 정책에서는 제외**한다(기본). 민감도 분석에서만 error → medium, warning → low로 넣는다 | ⚠️ |
-| Bandit | `issue_severity`: HIGH / MEDIUM / LOW ⚠️ 필드명 확인 | high / medium / low(critical 없음) | ⚠️ |
-| gosec | severity HIGH / MEDIUM / LOW ⚠️ | high / medium / low | ⚠️ |
+| CodeQL(품질 쿼리, `security-severity` 없음) | 쿼리 메타데이터 `@problem.severity`(`error` / `warning` / `recommendation`) ✅(`docs/codeql/writing-codeql-queries/metadata-for-codeql-queries.rst`). SARIF 규칙 `properties`에 어떤 키로 실리는지는 첫 실제 SARIF로 확인 ⚠️ | **보안 정책에서는 제외**한다(기본). 민감도 분석에서만 error → medium, warning → low로 넣는다 | ✅ / SARIF 키 ⚠️ |
+| Bandit | SARIF **result** `properties.issue_severity`와 `properties.issue_confidence`: HIGH / MEDIUM / LOW. `level`은 HIGH → error, MEDIUM → warning, LOW → note | high / medium / low(critical 없음). 신뢰도는 `issue_confidence` | ✅(`bandit/formatters/sarif.py`, SHA `2d5467c4`) |
+| gosec | SARIF **rule** `properties.tags = ["security", <SEVERITY>]`(HIGH / MEDIUM / LOW), `properties.precision` = 신뢰도 소문자, `defaultConfiguration.level`은 심각도에서 계산 | high / medium / low. 신뢰도는 `precision` | ✅(`report/sarif/formatter.go`, SHA `244f1f6f`) |
 | grep-baseline | 패턴별로 사전 지정 | — | 본 프로젝트 저작물 |
 
 ### 8.3 기준선 (Baselines)
@@ -470,7 +470,7 @@ E0 (v0.0)      규모 산정 파일럿(§13 v0.0)
 V⁻와 V⁺, base와 head 사이에서 "같은 경고"를 판정하는 방법이 Recall_fix와 마찰 지표를 좌우한다.
 
 - **1차(유일한 판정 기준)**: diff hunk 기반 줄 대응 map(§6.1-3) + 같은 도구 + 같은 규칙 ID (+ 잔존 판정에서는 같은 CWE 유형). 줄 텍스트가 바뀌어도 대응 위치에서 같은 규칙이 울리면 같은 경고다. 이 정의를 §7.1(잔존, Recall_fix)과 §7.3(신규 경고)에 똑같이 쓴다.
-- **민감도 분석**: (a) SARIF `partialFingerprints`(CodeQL `primaryLocationLineHash` 키 존재 ✅. 계산 방식은 GitHub 문서에 명시되지 않아 ⚠️ `codeql-action`의 `src/fingerprints.ts` 확인 필요). (b) 자체 지문 = hash(도구, 규칙 ID, 파일 경로(이름 변경 추적 후), 경고 위치 줄의 공백 정규화 텍스트, 둘러싼 함수 이름). 두 방식으로 지표를 다시 계산해 1차 정의와의 차이를 보고한다. 차이는 주로 "수정이 경고 줄을 바꾼" 사례(골든 테스트 G-2)에서 생길 것으로 예상한다.
+- **민감도 분석**: (a) SARIF `partialFingerprints`(CodeQL `primaryLocationLineHash` ✅). 계산 방식 ✅(`codeql-action` `src/fingerprints.ts`, SHA `776237d4`): 경고 줄에서 시작해 공백·탭을 뺀 **처음 100자**에 대한 롤링 해시(곱수 37)이고, 같은 해시가 파일 안에 여러 번 나오면 `<hash>:<n>`으로 순번을 붙인다. 줄 끝 문자는 `\n`으로 정규화한다. 따라서 수정이 경고 줄이나 바로 아래 줄을 바꾸면 지문이 바뀐다. R-01에서 지적한 "같은 규칙이 계속 울려도 사라짐으로 집계" 문제가 코드로 확인된 셈이다. (b) 자체 지문 = hash(도구, 규칙 ID, 파일 경로(이름 변경 추적 후), 경고 위치 줄의 공백 정규화 텍스트, 둘러싼 함수 이름). 두 방식으로 지표를 다시 계산해 1차 정의와의 차이를 보고한다. 차이는 주로 "수정이 경고 줄을 바꾼" 사례(골든 테스트 G-2)에서 생길 것으로 예상한다.
 - **정확도 측정(v0.2)**: 같은 표본에서 사람이 "같은 경고인가"를 판정해 줄 대응 방식과 지문 방식의 정확도를 각각 측정한다.
 
 ## 9. 아키텍처와 디렉터리 구조
@@ -581,7 +581,7 @@ ci-policy-bench/
 
 - 런타임 의존성을 최소로 한다. git은 라이브러리 대신 **git CLI**를 subprocess로 쓴다(동작이 명확하고 버전 고정이 쉽다).
 - SARIF는 JSON 스키마(Errata 01 스키마 ✅)로 검증하고 직접 파싱한다. `sarif-om`(MIT ✅)은 마지막 갱신이 2024년이라 필수 의존성으로 두지 않는다.
-- 함수 경계 계산: tree-sitter와 언어 문법 패키지 후보 ⚠️(라이선스와 Python 바인딩 버전 확인).
+- 함수 경계 계산: tree-sitter와 언어 문법 패키지 후보(모두 MIT ✅. `py-tree-sitter` 최신 v0.27.0, 2026-11-23 ✅). Python 바인딩과 문법 패키지의 호환 버전은 도입 시 lock으로 고정한다.
 - 모든 Python 의존성은 `uv.lock`으로 고정한다. 의존성 라이선스는 CI에서 자동 점검하고 카피레프트 의존성은 import하지 않는다.
 
 검토했지만 고르지 않은 대안: **Go**(배포는 쉽지만 통계와 데이터 처리 생태계가 약함), **Rust**(성능 이점이 병목과 무관함).
@@ -603,7 +603,7 @@ ci-policy-bench/
 ### 10.3 컨테이너와 격리
 
 - 도구는 컨테이너 안에서 **네트워크를 끄고** 실행한다. 규칙과 쿼리 팩은 미리 내려받아 마운트한다. 도구가 원격으로 지표를 보내거나 규칙을 받는 일을 막고, 오프라인 재현성을 보장하기 위해서다.
-- 대상 저장소 코드는 신뢰하지 않는 입력으로 다룬다. v0.1~v0.2는 빌드가 필요 없는 언어만 쓴다. v0.3 Java에서 CodeQL이 빌드를 요구하면 빌드 스크립트가 실행되므로 별도 샌드박스(네트워크 차단, 읽기 전용 루트, 자원 제한)를 쓴다. CodeQL의 빌드 없는 추출 모드(build-mode none)가 Java에 쓸 수 있는지 ⚠️ 확인 필요.
+- 대상 저장소 코드는 신뢰하지 않는 입력으로 다룬다. v0.1~v0.2는 빌드가 필요 없는 언어만 쓴다. v0.3 Java에서 CodeQL이 빌드를 요구하면 빌드 스크립트가 실행되므로 별도 샌드박스(네트워크 차단, 읽기 전용 루트, 자원 제한)를 쓴다. CodeQL의 빌드 없는 추출 모드(`build-mode none`)는 Java를 지원한다 ✅(§14.1). 다만 `autobuild`와 추출 결과가 다를 수 있어 §8.1처럼 민감도 축으로 비교한다.
 - **CodeQL CLI는 공개 이미지에 넣지 않는다**(약관상 재배포 금지 ✅). `fetch-codeql.sh`는 버전과 체크섬을 고정하고, 사용자가 약관을 읽고 동의했음을 명시적으로 확인한 뒤 내려받는다.
 
 ### 10.4 실행 매니페스트와 결정론
@@ -771,7 +771,7 @@ ci-policy-bench/
 | CodeQL CLI 약관과 최신 버전 | GitHub CodeQL Terms 원문(§4.5-3 인용 세 항목과 제한 조항), v2.27.6(2026-11-24) | ✅ |
 | CodeQL `--build-mode` | `none`/`autobuild`/`manual`. `none`: C#, Java, JS/TS, Python, Ruby | ✅ |
 | CodeQL `security-severity` 구간 | > 9.0 critical, 7.0–8.9 high, 4.0–6.9 medium, 0.1–3.9 low | ✅ |
-| SARIF `partialFingerprints.primaryLocationLineHash` | 키 존재, GitHub code scanning이 이 키만 사용. **계산 방식은 문서에 없음** | ✅ / 계산 방식 ⚠️ |
+| SARIF `partialFingerprints.primaryLocationLineHash` | 키 존재, GitHub code scanning이 이 키만 사용. 계산 방식: 공백·탭 제외 처음 100자 롤링 해시 + 순번(`codeql-action` `src/fingerprints.ts`) | ✅ |
 | github/codeql-action | MIT, v4.39.5 | ✅ |
 | Semgrep `--metrics off`, `--baseline-commit` | 둘 다 존재 | ✅ |
 | Semgrep 규칙 severity | `LOW/MEDIUM/HIGH/CRITICAL`, 레거시 `ERROR/WARNING/INFO` = HIGH/MEDIUM/LOW. CLI `--severity` 문서는 `INFO, WARNING, ERROR`만 표기 | ✅ |
@@ -792,7 +792,7 @@ ci-policy-bench/
 | github/advisory-database | CC BY 4.0 | ✅ |
 | ossf/osv-schema, google/osv.dev | Apache-2.0 | ✅ |
 | OWASP BenchmarkJava | GPL-2.0, 릴리스 태그 1.2beta(2016), v1.2 테스트 케이스 2,740개 | ✅ |
-| OWASP BenchmarkPython / BenchmarkUtils | GPL-3.0 / GPL-3.0. Python 릴리스 없음, 공식 페이지상 v0.1 preliminary 1,230개 | ✅ |
+| OWASP BenchmarkPython / BenchmarkUtils | GPL-3.0 / GPL-3.0. Python 릴리스 없음, 공식 페이지상 v0.1 preliminary 1,230개. SHA `f1291485` 정답 CSV 1,230행(취약 452), 범주 14개. 매칭 규칙은 `BenchmarkScore.compare` | ✅ |
 | OWASP Benchmark 점수 | Youden 지수 0~100 정규화, 합계 행 "Average Score" | ✅ / 평균 공식 🔎 |
 | OWASP Benchmark 언어 | "a Java and Python test suite" | ✅ |
 | ZeoVan/MSR_20 (Big-Vul) 저장소 / ReposVul | MIT / 라이선스 없음 | ✅ |
@@ -805,13 +805,13 @@ ci-policy-bench/
 |---|---|---|
 | SARIF 2.1.0 Errata 01 | OASIS Approved Errata 2023-08-28, OASIS IPR(RF on RAND) | ✅ |
 | CWE 버전 | 5.0(Schema 8.0) 2026-10-28, 4.21(Schema 7.x) 같은 날, 4.19 2025-12-11, 4.18 2025-09-09 | ✅ |
-| CWE 4.20 날짜 | 2026-04-30 | 🔎(뉴스 페이지 요약 기준, 원문 확인 미완) |
+| CWE 4.20 날짜 | 2026-04-30("CWE Version 4.20 Now Available", cwe.mitre.org 2026 뉴스 아카이브). 그 앞에 4.19.1이 있다 | ✅ |
 | CWE Terms of Use | 연구·개발·상업 목적 무료 사용, 사본에 MITRE 저작권 표시와 라이선스 재현 | ✅ |
 | SSDF v1.1 | SP 800-218, 2022-02 발행 | ✅ |
 | SSDF PW.7, PW.7.1, PW.7.2, PW.8, PW.8.1, PW.8.2 문구 | NIST 공식 SSDF 표(xlsx)에서 추출 | ✅ |
 | SP 800-218 Rev.1 IPD(SSDF v1.2) | 2025-12-17 공개, 의견 수렴 2026-01-30 마감 | ✅ |
 | SP 800-218 Rev.1 최종본 | 2026-11-29 기준 CSRC에서 찾지 못함(최종본 URL 404) | ✅(미발행으로 보임) |
-| NIST IR 8397 내용 | 열람하지 않음 | ⚠️ |
+| NIST IR 8397 내용 | 2021-10, Black·Guttman·Okun. 최소 기법 11개, §2.3 code scanner, §3.6 정적 분석 보충 | ✅ |
 
 ### 14.4 선행 연구
 
@@ -819,43 +819,70 @@ ci-policy-bench/
 |---|---|---|
 | Li et al. | ESEC/FSE 2023, 12.7% 탐지, 조합 70.9% 미탐 | ✅ |
 | Lipp et al. | ISSTA 2022, DOI 10.1145/3533767.3534380, "miss in-between 47% and 80%" | ✅ |
-| Charoenwet et al. | ISSTA 2024, 단일 SAST 52%(초록), 조합 78%(서론) | ✅ / 본문 표 번호 ⚠️ |
+| Charoenwet et al. | ISSTA 2024, 단일 SAST 52%(Flawfinder, S5 1Fn-Any), 조합 78%(541 VCC). 시나리오 Table 4, 도구별 Figure 3. 데이터 Zenodo 12653656 CC BY 4.0 | ✅ |
 | Johnson et al. | ICSE 2013, DOI 10.1109/ICSE.2013.6606613 | ✅ |
 | Chen et al. DiverseVul | RAID 2023, 수동 표본 레이블 검증(서론) | ✅ |
-| PrimeVul Table I | BigVul 25.0, CrossVul 47.8, CVEFixes 51.7, DiverseVul 60.0(Chen et al. 재인용) | ✅ / 게재처·저자 ⚠️ |
+| PrimeVul Table I | BigVul 25.0, CrossVul 47.8, CVEFixes 51.7, DiverseVul 60.0(Chen et al. 재인용). Ding et al., ICSE 2025, DOI 10.1109/ICSE55347.2025.00038 | ✅ |
 | Croft et al. | ICSE 2023, "20-71%", Big-Vul 0.543(n=70), Table IV Irrelevant 25% | ✅ |
-| Sadowski et al. 10% 유효 오탐 기준 | CACM 페이지 자동 접근 차단, Tricorder PDF 텍스트 추출 실패 | ⚠️ |
+| Sadowski et al. 10% 유효 오탐 기준 | Tricorder(ICSE 2015) 원문: 코드 리뷰 분석 유효 오탐 < 10%, not-useful ≥ 10% 보호 관찰, > 25% 끌 수 있음, 각주 "matches that used by other analysis platforms such as Coverity". CACM 2018은 미열람 | ✅(Tricorder) |
 
 ### 14.5 남은 미확인과 법적 해석
 
-| 항목 | 상태 |
-|---|---|
-| CrossVul 라이선스 | ⚠️ |
-| OSV 데이터 출처별 라이선스 | ⚠️ |
-| tree-sitter와 문법 패키지 라이선스 | ⚠️ |
-| CodeQL 스위트 사후 필터 동등성, CodeQL diff 분석 기능 유무 | ⚠️(v0.0~v0.1 실험) |
-| CodeQL 품질 쿼리의 `problem.severity` 속성명, Bandit·gosec SARIF의 심각도 필드명 | ⚠️ |
-| Semgrep SARIF에서 4등급 심각도가 나타나는 방식 | ⚠️ |
-| Semgrep 인라인 `nosemgrep`이 CLI 단독 실행에서 동작하는 조건(문서는 AppSec Platform 설정을 언급) | ⚠️ |
-| CodeQL 표준 인라인 억제 주석 유무 | ⚠️ |
-| semgrep-rules 안 Pro 엔진 전용 규칙의 비율 | ⚠️(실행 로그로 측정) |
-| 2024-12 스냅샷 규칙과 호환되는 Semgrep/Opengrep 엔진 버전, 2024-12 무렵 CodeQL 쿼리 팩 버전 | ⚠️(v0.0) |
-| CVEfixes/MoreFixes 덤프의 코드·작성자 컬럼 목록 | ⚠️(v0.0 ingest) |
-| OWASP Benchmark 정답 CSV 형식, 매칭 규칙, 고정 SHA의 Python 테스트 수 | ⚠️ |
-| Charoenwet et al. VCC 데이터 공개 여부와 라이선스 | ⚠️ |
-| 규칙·쿼리 테스트 디렉터리 경로(픽스처 누수 검사) | ⚠️ |
-| 사전 등록 서비스 선택 | ⚠️ |
-| Semgrep 규칙 결과 공개가 "내부 사업 목적"에 해당하는가 | ⚖️ |
-| CodeQL "학술 연구" 범위와 자동 DB 생성 요건, 결과 공개 | ⚖️ |
-| 2024-12 스냅샷 규칙(LGPL-2.1 + Commons Clause)의 연구 사용 | ⚖️ |
-| Project KB의 YAML 파일에 겹친 두 라이선스 지정 | ⚖️(둘 다 허용적) |
-| CC BY 4.0 파생 정답 데이터의 배포 방식 | ⚖️ |
+2026-11-29 보강 후에도 남은 항목이다. 각 항목에 확인하지 못한 이유와 다음 확인 시점을 적는다.
+
+| 항목 | 상태 | 확인하지 못한 이유 | 다음 확인 시점 |
+|---|---|---|---|
+| Juliet Java판(SARD #109) 라이선스 | ⚠️ | SARD 페이지가 자바스크립트로 그려져 자동 조회에서 본문이 나오지 않았고, 이전 조회에서는 라이선스 문구가 없었다 | v0.3(Java 추가) 착수 전. 확인 전에는 쓰지 않는다 |
+| CodeQL 스위트 사후 필터 동등성 | ⚠️ | 실제 CodeQL 실행이 필요한 실험 항목이다 | v0.1 실제 도구 실행 첫 주(표본 50 스냅샷) |
+| CodeQL diff-informed analysis를 Action 밖에서 재현하는 절차 | ⚠️ | 기능 존재와 PR 한정 조건은 확인했지만(§8.1) 공식 CLI 절차 문서를 찾지 못했다 | v0.3 E3t 설계 시 |
+| CodeQL SARIF에서 `@problem.severity`가 실리는 속성 키 | ⚠️ | 메타데이터 이름은 확인. SARIF 직렬화 위치는 실제 출력으로 확인해야 한다 | v0.1 첫 CodeQL SARIF |
+| Semgrep `nosemgrep`로 억제된 결과가 SARIF에 남는가 | ⚠️ | CLI가 기본으로 `nosem`을 켠다는 것은 확인했다(`Scan_CLI.ml`의 `--enable-nosem`/`--disable-nosem`, 기본 켬 ✅). 억제 결과의 SARIF 표현은 실제 출력으로 확인해야 한다 | v0.1 첫 Semgrep SARIF |
+| semgrep-rules 안 Pro 엔진 전용 규칙의 비율 | ⚠️ | 측정 항목이다 | v0.0 파일럿 실행 로그 |
+| 2024-12 스냅샷과 Semgrep v1.100.0·CodeQL v2.20.0의 실제 호환 | ⚠️ | 릴리스 날짜는 확인(§4.3). 오류 없이 읽는지는 실행해야 안다 | v0.0 파일럿 |
+| CVEfixes/MoreFixes **덤프** 스키마가 수집 코드와 같은가 | ⚠️ | 수집 코드의 컬럼은 확인(§4.5-5). 덤프(12.7 GB / 3.5 GB)는 아직 내려받지 않았다 | v0.0 ingest |
+| Semgrep 규칙 결과 공개가 "내부 사업 목적"에 해당하는가 | ⚖️ | 법적 해석 | v0.0 Semgrep 문의 회신 |
+| CodeQL "학술 연구" 범위와 자동 DB 생성 요건, 결과 공개 | ⚖️ | 법적 해석 | v0.0 GitHub 문의 회신 |
+| 2024-12 스냅샷 규칙(LGPL-2.1 + Commons Clause)의 연구 사용 | ⚖️ | 법적 해석 | v0.0 문의와 함께 |
+| Project KB의 YAML 파일에 겹친 두 라이선스 지정 | ⚖️(둘 다 허용적) | 법적 해석 | v0.3 Project KB 도입 전 |
+| CC BY 4.0 파생 정답 데이터의 배포 방식 | ⚖️ | 법적 해석 | v0.2 첫 데이터 카드 공개 전 |
+
+**사실 확인이 아니라 선정·조사가 남은 항목**(본문의 ⚠️ 표시와 대응): 체계적 문헌 조사(§1, §5.2 끝, v0.1 과제), CodeQL 태그와 쿼리 팩 버전 체계의 관계(§4.3, 첫 팩 고정 시), V⁻ 시점 라이선스 식별 도구(§4.4, v0.0), KLOC 측정 도구(§7.2, v0.2), 통계·표 처리 라이브러리 라이선스(§10.1, 도입 시 lock 시점), 결과 아카이브 DOI(§13 v1.0). 타인 저장소 code scanning API의 권한 요건(§11.1)은 정책상 쓰지 않으므로 확인하지 않는다.
+
+### 14.6 보강 확인 기록 (2026-11-29)
+
+| 항목 | 결과 | 1차 출처 | 상태 |
+|---|---|---|---|
+| CrossVul 라이선스 | CC BY 4.0, Zenodo 10.5281/zenodo.4734050(2021-05-03) | Zenodo REST API | ✅ |
+| OSV 데이터 출처별 라이선스 | 출처별 표(CC BY 4.0, CC0 1.0, MIT, Apache-2.0, CC BY-SA 4.0 등) | `google/osv.dev` `docs/data.md` | ✅ |
+| tree-sitter 계열 라이선스 | 엔진, `py-tree-sitter`, Python/JS/TS/Java/Go 문법 모두 MIT | GitHub REST API `license.spdx_id` | ✅ |
+| CodeQL diff 분석 | `codeql-action` diff-informed analysis, 기능 플래그, PR 한정 | `src/diff-informed-analysis-utils.ts`(SHA `99576d59` 최종 변경) | ✅ |
+| CodeQL 인라인 억제 | `lgtm[...]`, `codeql[...]` 주석을 alert-suppression 쿼리가 인식 | `github/codeql` `AlertSuppression.ql`, `AlertSuppression.qll`(main `117209c0`) | ✅ |
+| CodeQL `@problem.severity` | 비보안 쿼리 심각도 메타데이터 `error`/`warning`/`recommendation` | `metadata-for-codeql-queries.rst` | ✅ |
+| `primaryLocationLineHash` 계산 | 처음 100자(공백·탭 제외) 롤링 해시, 곱수 37, 중복 순번 | `codeql-action` `src/fingerprints.ts`(main `776237d4`) | ✅ |
+| Semgrep SARIF 심각도 | CRITICAL·HIGH·ERROR → `error`, MEDIUM·WARNING → `warning`, LOW·INFO → `note` | `semgrep/semgrep` `Sarif_output.ml`(develop `c4dbe9ee`) | ✅ |
+| Semgrep CLI `nosem` | 기본 켬, `--disable-nosem`로 끔 | `Scan_CLI.ml` | ✅ |
+| Bandit SARIF | result `properties.issue_severity`, `issue_confidence` | `bandit/formatters/sarif.py`(main `2d5467c4`) | ✅ |
+| gosec SARIF | rule `properties.tags[1]` = 심각도, `precision` = 신뢰도 | `report/sarif/formatter.go`(master `244f1f6f`) | ✅ |
+| 시점 정합 엔진 후보 | Semgrep v1.100.0(2024-12-13T00:51Z), CodeQL CLI v2.20.0(2024-12-09) | GitHub releases | ✅ |
+| CVEfixes·MoreFixes 수집 컬럼 | `author`, `committer`, `msg`, `diff`, `code_before`, `code_after`, 메서드 `code` 등 | `Code/collect_commits.py`(CVEfixes `9283b50b`, MoreFixes `7e78f1b4`), `Doc/DataDictionary.md` | ✅ |
+| OWASP 정답 CSV | 형식, 행 수, 범주 수(§4.2) | 각 저장소의 `expectedresults-*.csv` | ✅ |
+| OWASP 매칭 규칙 | CWE 일치 + 564←89, 328←327(CodeQL 등) | `BenchmarkScore.compare`(main `a52d37ee`) | ✅ |
+| 규칙 테스트 경로 | Semgrep 같은 디렉터리 같은 이름, CodeQL `<lang>/ql/test/` | GitHub contents API(semgrep-rules `0f5a85ce`, codeql main) | ✅ |
+| PrimeVul 게재처·저자 | Ding et al., ICSE 2025, DOI 10.1109/ICSE55347.2025.00038 | arXiv API 주석, Crossref | ✅ |
+| Charoenwet et al. 표·그림 | Table 4(시나리오), Figure 3(도구별), 541 VCC(78%) | arXiv HTML 본문 | ✅ |
+| Charoenwet et al. 데이터 | Zenodo 10.5281/zenodo.12653656, CC BY 4.0 | Zenodo REST API | ✅ |
+| Sadowski et al. 10% | Tricorder 원문(§5.2) | Google Research PDF(43322.pdf) 텍스트 추출 | ✅ |
+| NIST IR 8397 | §5.1 | NIST PDF 텍스트 추출 | ✅ |
+| CWE 4.20 날짜 | 2026-04-30 | cwe.mitre.org 2026 뉴스 아카이브 | ✅ |
+| 사전 등록 서비스 | OSF Registries로 결정 | 설계 결정 | — |
+
+PDF 텍스트 추출은 작업용 임시 환경에서 `pypdf`로 했다. 이 저장소의 의존성은 아니다.
 
 ## 15. 열린 질문
 
 1. Semgrep과 GitHub의 회신 결과에 따라 공개 범위를 어떻게 정할 것인가? 최악의 경우(§4.5-2(d)) CodeQL 단독 결과의 연구 가치를 공개할 만큼으로 볼 것인가?
 2. 기본 매칭 기준 (func, family)가 적절한가? dev 세트 사람 판정과 비교해 v0.1 사전 등록 전에 확정한다.
-3. 정책 효용의 λ 범위를 어떻게 정당화할 것인가? 원문이 확인된 문헌이나 공개 설문 자료가 있는가(10% 기준은 쓰지 않는다)?
+3. 정책 효용의 λ 범위를 어떻게 정당화할 것인가? Tricorder의 10%(✅ 원문)는 오탐 운영 기준이라 λ를 직접 주지 않는다. 차단 1회의 비용과 미탐 1건의 비용을 비교한 공개 자료가 있는가?
 4. PR 재생 표본에서 "PR"을 머지 커밋으로 근사하는 것이 충분한가, GitHub API로 실제 PR의 base/head를 가져와야 하는가(API 비용)?
 5. 독립 판정자를 어떻게 확보할 것인가(학생 연구자, 공개 모집)? 확보하지 못하면 P̂와 FBR는 v1.0까지 "예비"로 남는다.
 6. VCC 정답 소스(H5)를 무엇으로 할 것인가? SZZ 계열 자동 추정의 정확도를 어느 수준까지 요구할 것인가?
