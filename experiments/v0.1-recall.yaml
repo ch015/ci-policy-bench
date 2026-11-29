@@ -1,0 +1,72 @@
+# v0.1 RQ1 experiment on real data (DESIGN §13 v0.1). NOT runnable offline.
+# Before running:
+#   1. cpb fetch dataset --spec specs/datasets/cvefixes-1.0.8.yaml --dest data/cvefixes   (12.7 GB)
+#      unzip, then: cpb ingest cvefixes --db <CVEfixes.db> --out data/cvefixes/dataset.jsonl
+#   2. write data/repos.yaml (SPDX id, mirror flag, local clone dir per project);
+#      v0.1 does not collect this metadata automatically.
+#   3. cpb fetch repos --dataset data/cvefixes/dataset.jsonl --dest data/repos
+#   4. install Semgrep CE, Bandit (bandit[sarif]) and, after accepting the GitHub
+#      CodeQL Terms, the CodeQL CLI; check out semgrep-rules at the SHA chosen
+#      under DESIGN §4.5-2 into data/rules/semgrep-rules.
+#   5. preregister (DESIGN §2.2) before the first run on the test split.
+name: v0.1-recall
+seed: 20261129
+
+dataset: data/cvefixes/dataset.jsonl
+repos_meta: data/repos.yaml
+repo_root: data/repos
+workdir: work/v0.1
+results_dir: results
+
+select:
+  languages: [python, javascript, typescript]
+  max_lang_files: 10
+  applicable_cwes: specs/cwe/sast-applicable.yaml
+  osi_allowlist: specs/spdx/osi-allowlist.yaml
+  holdout_from: "2026-01-01"
+  dev_fraction: 0.2
+  holdout_salt_env: CPB_HOLDOUT_SALT
+
+tools:
+  - {id: grep-baseline, adapter: grep, patterns: [specs/grep-baseline/python.yaml, specs/grep-baseline/javascript.yaml]}
+  - {id: semgrep, adapter: semgrep, rules: data/rules/semgrep-rules, version: "1.187.0"}
+  - {id: bandit, adapter: bandit, languages: [python], version: "1.9.4"}
+  - {id: codeql-default-py, adapter: codeql, language: python, languages: [python],
+     suite: "codeql/python-queries:codeql-suites/python-code-scanning.qls", version: "2.27.6"}
+  - {id: codeql-extended-py, adapter: codeql, language: python, languages: [python],
+     suite: "codeql/python-queries:codeql-suites/python-security-extended.qls", version: "2.27.6"}
+  - {id: codeql-default-js, adapter: codeql, language: javascript, languages: [javascript, typescript],
+     suite: "codeql/javascript-queries:codeql-suites/javascript-code-scanning.qls", version: "2.27.6"}
+  - {id: codeql-extended-js, adapter: codeql, language: javascript, languages: [javascript, typescript],
+     suite: "codeql/javascript-queries:codeql-suites/javascript-security-extended.qls", version: "2.27.6"}
+
+provenance:
+  rules_repos:
+    semgrep: {path: data/rules/semgrep-rules}
+
+policies:
+  - {id: grep:all, tools: [grep-baseline]}
+  - {id: semgrep:all, tools: [semgrep]}
+  - {id: semgrep:high, tools: [semgrep], severity_min: high}
+  - {id: bandit:all, tools: [bandit]}
+  - {id: codeql:default, tools: [codeql-default-py, codeql-default-js]}
+  - {id: codeql:security-extended, tools: [codeql-extended-py, codeql-extended-js]}
+  - {id: codeql:security-extended:high, tools: [codeql-extended-py, codeql-extended-js], severity_min: high}
+  - {id: semgrep+codeql-ext, union: [semgrep:all, codeql:security-extended]}
+
+matching: {loc: func, cwe: family, k: 0}
+cwe:
+  compat: specs/cwe/compat.yaml
+  hierarchy: data/cwe/cwec_v4.21.xml.zip
+  hierarchy_required: true
+  max_depth: 2
+
+bootstrap: {B: 2000}
+permutation: {reps: 200}
+report_split: test
+verified: labels/g1-verification.jsonl
+
+hypotheses:
+  H2: {policies: [semgrep:all, codeql:security-extended, bandit:all, grep:all], threshold: 0.10, alt_thresholds: [0.05, 0.20]}
+  # DESIGN F-H4 is per language (m=2); v0.1 computes it over the pooled split.
+  H4: {pairs: [[semgrep:all, codeql:security-extended]], threshold: 0.05}
