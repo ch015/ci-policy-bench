@@ -63,12 +63,13 @@ def test_external_commands_and_missing_binary(tmp_path):
     (tmp_path / "rules/a.yaml").write_text("rules:\n  - id: a.b\n    severity: CRITICAL\n")
     sg = SemgrepAdapter({"id": "s", "adapter": "semgrep", "rules": "rules", "binary": "cpb-no-such-binary"}, tmp_path)
     cmd = sg.command(Path("/snap"), Path("/o.sarif"))[0]
-    assert cmd[1:3] == ["scan", "--config"] and cmd[-3:] == ["--metrics", "off", "/snap"]
+    assert cmd[1:3] == ["scan", "--config"] and cmd[-1] == "/snap"
+    assert cmd[cmd.index("--metrics") + 1] == "off"
     assert sg.severity_overrides() == {"a.b": "critical"}
     r = sg.run(tmp_path, tmp_path / "o.sarif", {})
     assert r.status == "fail" and "not installed" in r.message
     cq = CodeQLAdapter({"id": "c", "adapter": "codeql", "language": "python",
-                        "suite": "codeql/python-queries:codeql-suites/python-security-extended.qls"}, tmp_path)
+                        "suite": "codeql/python-queries@1.9.2:codeql-suites/python-security-extended.qls"}, tmp_path)
     create, analyze = cq.command(Path("/snap"), Path("/w/pre.sarif"))
     assert "--build-mode=none" in create and "--format=sarif-latest" in analyze
     bd = BanditAdapter({"id": "b", "adapter": "bandit"}, tmp_path)
