@@ -1,0 +1,57 @@
+# E1 (DESIGN §8.1) on real data: a seeded sample of GHSA fix commits
+# (PyPI, npm; advisories 2022-2025 published before the 2026-01-01 holdout
+# cut-off), scanned at V- and V+ with the pinned Semgrep CE and CodeQL in
+# network-off containers. A first, small-sample result, NOT the
+# preregistered test run (DESIGN §2.2: preregistration is still open).
+# Steps (README "v0.2 실제 실행"):
+#   cpb fetch ghsa --spec specs/datasets/ghsa.yaml --dest data/ghsa
+#   cpb ingest ghsa --root data/ghsa --years 2022,2023,2024,2025 --out data/v02/ghsa.jsonl
+#   cpb sample --dataset data/v02/ghsa.jsonl --out data/v02/sample.jsonl --per-group 40 --seed 20261130
+#   GITHUB_TOKEN=... cpb meta repos --dataset data/v02/sample.jsonl --out data/v02/repos.yaml
+#   cpb fetch repos --dataset data/v02/sample.jsonl --meta data/v02/repos.yaml --max-repo-kb 300000 --full --dest data/repos
+#   cpb fetch dataset --spec specs/datasets/cwe-4.21.yaml --dest data/cwe
+#   cpb run experiments/v0.2-recall.yaml
+name: v0.2-recall
+seed: 20261130
+include: [experiments/v0.2-tools.yaml]
+
+dataset: data/v02/sample.jsonl
+repos_meta: data/v02/repos.yaml
+repo_root: data/repos
+workdir: work/v0.2
+results_dir: results
+parallel: 2
+keep_snapshots: false
+
+select:
+  languages: [python, javascript, typescript]
+  max_lang_files: 10
+  max_repo_kb: 300000
+  limit: 14
+  applicable_cwes: specs/cwe/sast-applicable.yaml
+  osi_allowlist: specs/spdx/osi-allowlist.yaml
+  holdout_from: "2026-01-01"
+  dev_fraction: 0.2
+  holdout_salt_env: CPB_HOLDOUT_SALT
+
+provenance:
+  rules_repos:
+    semgrep-py: {path: data/rules/semgrep-rules}
+    semgrep-js: {path: data/rules/semgrep-rules}
+
+matching: {loc: func, cwe: family, k: 0}
+cwe:
+  compat: specs/cwe/compat.yaml
+  hierarchy: data/cwe/cwec_v4.21.xml.zip
+  hierarchy_required: true
+  max_depth: 2
+
+bootstrap: {B: 2000}
+permutation: {reps: 200}
+# Pilot: nothing was tuned on the dev split, so both splits are reported
+# together ("all"). The preregistered run will report the test split only.
+report_split: all
+
+hypotheses:
+  H2: {policies: [semgrep:all, codeql:security-extended, grep:all], threshold: 0.10, alt_thresholds: [0.05, 0.20]}
+  H4: {pairs: [[semgrep:all, codeql:security-extended]], threshold: 0.05}

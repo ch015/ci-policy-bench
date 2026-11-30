@@ -1,6 +1,6 @@
 [project]
 name = "ci-policy-bench"
-version = "0.1.0"
+version = "0.2.0"
 description = "Benchmark for detection, residual alerts and friction of CI security static-analysis policies"
 readme = "README.md"
 license = "MIT"

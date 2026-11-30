@@ -126,7 +126,7 @@ def test_cli_errors_and_version(tmp_path, capsys):
     assert cli.main(["score", str(tmp_path)]) == 2
     with pytest.raises(SystemExit):
         cli.main(["--version"])
-    assert "cpb 0.1.0" in capsys.readouterr().out
+    assert "cpb 0.2.0" in capsys.readouterr().out
 
 
 def test_real_experiment_fails_clearly_without_data(tmp_path, monkeypatch):
