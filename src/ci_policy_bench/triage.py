@@ -9,11 +9,13 @@ the seed and writes three files into a work directory (never commit it; it
 holds code excerpts of third-party repositories):
 
   form.csv     what the rater sees, in random order: item id, file path,
-               line range, the CWE the alert claims (as "CWE-<n>") and empty
-               `label` / `note` columns. Tool, rule id, message, severity,
-               policy and snapshot role are hidden (§6.3-4).
-  context/     one text file per item: the alerted lines with 8 lines around
-               them, read from the local clone. For reading only.
+               start line, one fixed weakness phrase
+               (specs/cwe/triage-categories.yaml) and empty `label` / `note`
+               columns. Tool, rule id, message, severity, policy, snapshot
+               role, the raw CWE list and the span length are hidden (§6.3-4,
+               review MJ-01: CWE lists and spans identify the tool).
+  context/     one text file per item: 8 lines around the start line, read
+               from the local clone. For reading only.
   key.jsonl    item id -> alert identity and stratum. Not shown to raters.
 
 Allowed labels: TP-sec, FP, NB (§6.3-3). docs/triage-guide.md has the rules.
@@ -30,7 +32,27 @@ from .scoring.friction import LABELS, alert_key, stratum
 from .snapshot import read_blobs
 from .util import CpbError, read_json, read_jsonl, split_lines, stable_int, write_jsonl
 
-FORM_FIELDS = ("item", "path", "lines", "claimed_cwe", "label", "note")
+FORM_FIELDS = ("item", "path", "line", "claimed_weakness", "label", "note")
+CATEGORIES = Path("specs/cwe/triage-categories.yaml")
+
+
+def load_categories(path: Path = CATEGORIES) -> tuple[list[tuple[str, set[int]]], str]:
+    import yaml
+    data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    return [(c["phrase"], {int(x) for x in c["cwes"]}) for c in data["categories"]], data["fallback"]
+
+
+def blinded_weakness(cwes, categories: list[tuple[str, set[int]]], fallback: str) -> str:
+    """One fixed phrase per alert (review MJ-01): the category covering most of
+    the alert's CWEs, ties by table order. Tools that tag the same weakness
+    with different CWE lists get the same phrase."""
+    cw = {int(c) for c in cwes or ()}
+    best, n = fallback, 0
+    for phrase, members in categories:
+        k = len(cw & members)
+        if k > n:
+            best, n = phrase, k
+    return best
 
 
 def _item_id(key: str) -> str:
@@ -57,22 +79,24 @@ def sample(run_dir: Path, out: Path, n_per_stratum: int, seed: int, repo_root: P
     from .pipeline import _load_meta  # local import: avoid a cycle
     meta = _load_meta(Path(cfg["repos_meta"]))
     key_rows = []
+    cats, fallback = load_categories()
     with (out / "form.csv").open("w", encoding="utf-8", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(FORM_FIELDS)
         for h, a in chosen:
             k = alert_key(a["pr"], a)
             iid = _item_id(k)
-            cwe = ", ".join(f"CWE-{c}" for c in a.get("cwes", [])) or "unspecified"
-            w.writerow([iid, a["path"], f"{a['start']}-{a['end']}", cwe, "", ""])
+            # Only the start line and a fixed weakness phrase: span length and the
+            # raw CWE list both differ by tool and would break blinding (MJ-01).
+            w.writerow([iid, a["path"], a["start"], blinded_weakness(a.get("cwes"), cats, fallback), "", ""])
             key_rows.append({"item": iid, "key": k, "stratum": h, "pr": a["pr"]})
             pr = prs[a["pr"]]
             m = meta.get(pr["project"])
             if m:
                 text = read_blobs(meta_root / m["local"], pr["head"], [a["path"]]).get(a["path"], "")
                 src = split_lines(text)
-                lo, hi = max(1, a["start"] - context), min(len(src), a["end"] + context)
-                body = "".join(f"{'>' if a['start'] <= i <= a['end'] else ' '} {i:6d}  {src[i - 1]}\n"
+                lo, hi = max(1, a["start"] - context), min(len(src), a["start"] + context)
+                body = "".join(f"{'>' if i == a['start'] else ' '} {i:6d}  {src[i - 1]}\n"
                                for i in range(lo, hi + 1))
                 (out / "context" / f"{iid}.txt").write_text(f"{a['path']}\n\n{body}", encoding="utf-8")
     write_jsonl(out / "key.jsonl", key_rows)
@@ -105,8 +129,29 @@ def load_labels(path: Path) -> dict[str, str]:
     return out
 
 
+def label_stats(path: Path) -> dict:
+    """How many alerts are labelled, and by how many raters (DESIGN §6.3-5).
+
+    Numbers are "preliminary (1 rater)" until at least 20% of the labelled
+    items have two independent raters (review MJ-02: computed, not a fixed
+    string).
+    """
+    raters: dict[str, set[str]] = {}
+    for r in read_jsonl(path):
+        raters.setdefault(r["key"], set()).add(r.get("rater", ""))
+    n = len(raters)
+    two = sum(1 for v in raters.values() if len(v) >= 2)
+    share = two / n if n else 0.0
+    return {"n_labelled": n, "n_double": two, "double_share": share, "preliminary": share < 0.2}
+
+
 def agree(a_path: Path, b_path: Path) -> dict:
     a = {r["item"]: r["label"] for r in read_jsonl(a_path)}
     b = {r["item"]: r["label"] for r in read_jsonl(b_path)}
     common = sorted(set(a) & set(b))
-    return agreement([a[i] for i in common], [b[i] for i in common], list(LABELS))
+    out = agreement([a[i] for i in common], [b[i] for i in common], list(LABELS))
+    # items only one rater labelled are not silently dropped (review MJ-02)
+    out.update({"n_rater_a": len(a), "n_rater_b": len(b), "n_common": len(common),
+                "only_a": len(set(a) - set(b)), "only_b": len(set(b) - set(a)),
+                "coverage": len(common) / len(set(a) | set(b)) if (a or b) else None})
+    return out

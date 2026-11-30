@@ -1,0 +1,22 @@
+# Blinded weakness categories for the triage form (DESIGN §6.3-4; review
+# MJ-01). Raters see one fixed phrase per alert instead of the tool's CWE
+# tag list, because tag lists identify the tool (e.g. one engine tags path
+# injection 22, 23, 36, 73, 99 and another only 22). An alert gets the
+# category that covers most of its CWEs (ties: first in this list). CWE
+# ids only, project-defined grouping (CWE Terms of Use: NOTICE).
+categories:
+  - {phrase: "command injection", cwes: [77, 78, 88]}
+  - {phrase: "code injection", cwes: [94, 95, 1336, 917]}
+  - {phrase: "SQL / query injection", cwes: [89, 564, 943, 90, 643]}
+  - {phrase: "cross-site scripting / unsafe HTML output", cwes: [79, 80, 83, 87, 116, 1004]}
+  - {phrase: "path traversal / unsafe file access", cwes: [22, 23, 36, 73, 99, 59, 434]}
+  - {phrase: "unsafe deserialization", cwes: [502, 915]}
+  - {phrase: "XML external entity / unsafe XML parsing", cwes: [611, 776, 827]}
+  - {phrase: "server-side request / open redirect", cwes: [918, 601]}
+  - {phrase: "weak cryptography / randomness", cwes: [326, 327, 328, 330, 338, 916, 295, 757, 1240]}
+  - {phrase: "hard-coded secret / credential", cwes: [798, 259, 321, 522]}
+  - {phrase: "authentication / session / CSRF", cwes: [287, 345, 347, 352, 384, 614, 639, 613, 1275]}
+  - {phrase: "regular expression / resource exhaustion", cwes: [1333, 400, 730, 185, 186]}
+  - {phrase: "information exposure", cwes: [200, 209, 532, 497, 215]}
+  - {phrase: "missing input validation", cwes: [20, 1287, 843]}
+fallback: "other weakness"

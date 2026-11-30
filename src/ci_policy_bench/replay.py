@@ -65,14 +65,56 @@ def new_alerts(base: list[Alert], head: list[Alert], lm: LineMap) -> list[Alert]
     return out
 
 
-# Suppression tokens (DESIGN §7.3, each documented by its tool).
+# Suppression tokens (DESIGN §7.3, each documented by its tool). Matched only
+# inside comments, found with a tokenizer (review MN-04).
 SUPPRESSION = {
-    "semgrep": re.compile(r"\bnosem(?:grep)?\b(?::\s*([\w.\-/]+))?"),
-    "bandit": re.compile(r"#\s*nosec\b(?:[ \t]+(B\d{3}(?:\s*,\s*B\d{3})*))?"),
+    "semgrep": re.compile(r"\bnosem(?:grep)?\b(?::\s*([\w.\-/]+(?:\s*,\s*[\w.\-/]+)*))?"),
+    "bandit": re.compile(r"#\s*nosec\b(?:[ \t]+(B\d{3}(?:\s*,\s*B\d{3})*))?|^\s*nosec\b(?:[ \t]+(B\d{3}(?:\s*,\s*B\d{3})*))?"),
     "codeql": re.compile(r"\b(?:codeql|lgtm)\[([\w/\-.]+)\]"),
 }
-_COMMENT = {"python": re.compile(r"#.*$"), "javascript": re.compile(r"//.*$|/\*.*?\*/"),
-            "typescript": re.compile(r"//.*$|/\*.*?\*/")}
+
+
+def python_comments(text: str) -> list[str]:
+    """Comment texts of a Python file (strings are not comments)."""
+    import io
+    import tokenize
+    out = []
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+            if tok.type == tokenize.COMMENT:
+                out.append(tok.string)
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        # untokenizable file: fall back to line comments outside obvious strings
+        out = [ln[ln.index("#"):] for ln in split_lines(text) if "#" in ln and not re.search(r"[\"'].*#.*[\"']", ln)]
+    return out
+
+
+def js_comments(text: str) -> list[str]:
+    """Comment texts of a JS/TS file: `//` and multi-line `/* */`, skipping
+    '...', "..." and `...` string literals. Regex literals are not parsed
+    (a `//` inside a regex literal is rare and would be over-counted)."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if c in "'\"`":
+            q = c
+            i += 1
+            while i < n and text[i] != q:
+                i += 2 if text[i] == "\\" else 1
+            i += 1
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            out.append(text[i:j])
+            i = j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            out.append(text[i:j])
+            i = j
+        else:
+            i += 1
+    return out
 
 
 def suppressions(repo: Path, sha: str, languages: set[str]) -> dict:
@@ -82,19 +124,18 @@ def suppressions(repo: Path, sha: str, languages: set[str]) -> dict:
     counts = {k: 0 for k in SUPPRESSION}
     by_rule: dict[str, dict[str, int]] = {k: {} for k in SUPPRESSION}
     for p, t in texts.items():
-        cm = _COMMENT.get(language_of(p))
-        for line in split_lines(t):
-            if line.strip():
-                kloc_lines += 1
-            if cm is None:
-                continue
-            for c in cm.findall(line):
-                for tool, rx in SUPPRESSION.items():
-                    for m in rx.finditer(c):
-                        counts[tool] += 1
-                        if m.group(1):
-                            for rid in re.split(r"\s*,\s*", m.group(1)):
-                                by_rule[tool][rid] = by_rule[tool].get(rid, 0) + 1
+        kloc_lines += sum(1 for line in split_lines(t) if line.strip())
+        comments = python_comments(t) if language_of(p) == "python" else js_comments(t)
+        for c in comments:
+            for tool, rx in SUPPRESSION.items():
+                if tool == "bandit" and language_of(p) != "python":
+                    continue
+                for m in rx.finditer(c):
+                    counts[tool] += 1
+                    ids = next((g for g in m.groups() if g), None)
+                    if ids:
+                        for rid in re.split(r"\s*,\s*", ids):
+                            by_rule[tool][rid] = by_rule[tool].get(rid, 0) + 1
     kloc = kloc_lines / 1000
     return {"files": len(texts), "nonblank_lines": kloc_lines,
             "per_kloc": {k: (v / kloc if kloc else None) for k, v in counts.items()},
@@ -203,10 +244,10 @@ def stage_replay(cfg: dict, meta: dict) -> Path:
     write_json(out / "experiment.json", {k: v for k, v in cfg.items() if not k.startswith("_")})
     write_jsonl(out / "prs.jsonl", pr_rows)
     write_jsonl(out / "new_alerts.jsonl", new_rows)
-    write_jsonl(out / "runs.jsonl", sorted(({k: v for k, v in r.items() if k != "wall_ms"} for r in run_rows),
+    write_jsonl(out / "runs.jsonl", sorted(({k: v for k, v in r.items() if k not in ("wall_ms", "cached")} for r in run_rows),
                                            key=lambda r: (r["pr"], r["role"], r["tool"])))
     write_jsonl(out / "timing.jsonl", sorted(({"pr": r["pr"], "role": r["role"], "tool": r["tool"],
-                                              "wall_ms": r["wall_ms"]} for r in run_rows),
+                                              "wall_ms": r["wall_ms"], "cached": r.get("cached", False)} for r in run_rows),
                                             key=lambda r: (r["pr"], r["role"], r["tool"])))
     write_json(out / "suppressions.json", sup)
     write_json(out / "plan.json", {"skipped_repos": skipped, "n_prs": len(prs)})
@@ -220,9 +261,9 @@ def require_run(run_dir: Path) -> None:
 
 
 def score_replay(run_dir: Path, labels_path: Path | None = None) -> Path:
-    from .scoring.friction import score_friction, timing_summary
+    from .scoring.friction import degeneracy, score_friction, timing_summary
     from .scoring.recall import build_policies
-    from .triage import load_labels
+    from .triage import label_stats, load_labels
     from .util import read_json, read_jsonl
     run_dir = Path(run_dir)
     require_run(run_dir)
@@ -234,11 +275,13 @@ def score_replay(run_dir: Path, labels_path: Path | None = None) -> Path:
                         policies, labels, int(cfg.get("bootstrap", {}).get("B", 2000)), int(cfg["seed"]))
     doc = {"n_prs": len(prs), "n_projects": len({p["project"] for p in prs}),
            "new_alert_rule": "same tool+rule on a base line the base->head diff maps onto it = not new (§7.3)",
-           "policies": fr, "suppressions": read_json(run_dir / "suppressions.json")}
+           "policies": fr, "suppressions": read_json(run_dir / "suppressions.json"),
+           "labels": label_stats(labels_path) if labels_path else None,
+           "fbr_degeneracy": degeneracy(fr) if labels_path else None}
     write_json(run_dir / "friction.json", doc)
     timing = timing_summary(read_jsonl(run_dir / "timing.jsonl"), policies)
     write_json(run_dir / "timing_summary.json", timing)
-    (run_dir / "report.md").write_text(render_replay(doc, timing, cfg), encoding="utf-8")
+    (run_dir / "report.md").write_text(render_replay(doc, timing, cfg, run_dir), encoding="utf-8")
     return run_dir / "friction.json"
 
 
@@ -250,28 +293,46 @@ def _n(x, d=1):
     return "—" if x is None else (f"{x:.{d}f}" if isinstance(x, float) else str(x))
 
 
-def render_replay(doc: dict, timing: dict, cfg: dict) -> str:
+def render_replay(doc: dict, timing: dict, cfg: dict, run_dir: Path | None = None) -> str:
+    from .runner import provenance_line
     lines = [f"# ci-policy-bench PR replay report: {cfg['name']}", "",
+             *([provenance_line(run_dir)] if run_dir else []),
              f"- PR landing points: {doc['n_prs']}, repositories: {doc['n_projects']}",
              f"- New alert: {doc['new_alert_rule']}",
              "- Block = the PR has at least one new alert the policy admits. 95% CI: project-cluster bootstrap.",
-             "- FBR and FB/100 need human triage labels (TP-sec / FP / NB). **No labels exist yet**, "
-             "so they are not reported.", "",
+             "- Intervals marked CP are Clopper-Pearson (ignoring clustering), shown when the bootstrap interval "
+             "has zero width or there are fewer than 10 clusters (review MN-02).",
+             *(["- FBR and FB/100 need human triage labels (TP-sec / FP / NB). **No labels exist yet**, "
+                "so they are not reported."] if not doc.get("labels") else
+               [f"- Labels: {doc['labels']['n_labelled']} alerts, double-labelled share "
+                f"{doc['labels']['double_share']:.0%}" + (" — **preliminary (1 rater)**" if doc['labels']['preliminary'] else ""),
+                "- FBR: multiple imputation (M=50) + project-cluster bootstrap, Rubin's rules. "
+                f"Degenerate (§7.3): {doc['fbr_degeneracy']}"]),
+             "",
              "| policy | PRs (excl. failed) | alerts/PR mean | median | p95 | PR Block Rate [95% CI] | blocking alerts | FBR | FB/100 |",
              "|---|---|---|---|---|---|---|---|---|"]
     for pid, r in doc["policies"].items():
         ap = r["alerts_per_pr"]
         br = r["block_rate"]
         ci = br["ci"]
+        if br.get("cp_ci") and (br.get("n_clusters", 0) < 10 or ci[0] == ci[1]):
+            ci, tag = br["cp_ci"], " CP"
+        else:
+            tag = ""
+        f, f100 = r.get("fbr"), r.get("fb_per_100")
+        fcell = "—" if not isinstance(f, dict) or f.get("est") is None else \
+            f"{_pc(f['est'])} [{_pc(f['ci'][0])}, {_pc(f['ci'][1])}]"
+        f100cell = "—" if not f100 else f"{f100['est']:.1f} [{_n(f100['ci'][0])}, {_n(f100['ci'][1])}]"
         lines.append(f"| `{pid}` | {r['n_prs']} ({r['n_excluded_failed']}) | {_n(ap['mean'], 2)} | {_n(ap['median'])} | "
-                     f"{_n(ap['p95'])} | {_pc(br['est'])} [{_pc(ci[0])}, {_pc(ci[1])}] | {r['n_blocking_alerts']} | "
-                     f"{_pc(r['fbr'])} | {_n(r['fb_per_100'], 1)} |")
+                     f"{_n(ap['p95'])} | {_pc(br['est'])} [{_pc(ci[0])}, {_pc(ci[1])}]{tag} | {r['n_blocking_alerts']} | "
+                     f"{fcell} | {f100cell} |")
     lines += ["", "## CI overhead (measurement, varies between runs)", "",
               "Wall time of the policy's tools on the head snapshot, full configuration (post-filtered "
               "policies share one run, so this is an upper bound for narrower policies; E3t not done).", "",
-              "| policy | n | median s | p95 s |", "|---|---|---|---|"]
+              "`cached` counts PRs whose time comes from an earlier run via the run cache (review MN-06).", "",
+              "| policy | n | median s | p95 s | cached |", "|---|---|---|---|---|"]
     for pid, t in timing.items():
-        lines.append(f"| `{pid}` | {t['n']} | {_n(t['median_s'])} | {_n(t['p95_s'])} |")
+        lines.append(f"| `{pid}` | {t['n']} | {_n(t['median_s'])} | {_n(t['p95_s'])} | {t.get('n_with_cached_runs', 0)} |")
     lines += ["", "## Suppression density at the pinned head (per KLOC of non-blank target-language lines)", "",
               "| repository | non-blank lines | semgrep (nosemgrep/nosem) | bandit (# nosec) | codeql (codeql[]/lgtm[]) |",
               "|---|---|---|---|---|"]
