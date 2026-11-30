@@ -26,7 +26,7 @@ from .util import CpbError, sha256_bytes, stable_int
 # Only these output fields leave the ingest step (DESIGN §4.5-5). Code bodies
 # (diff, code_before/after, method code), author/committer names and commit
 # messages are never read into the output.
-INGEST_FIELDS = ("cve_id", "repo_url", "fix_commit", "cwes", "published", "project")
+INGEST_FIELDS = ("cve_id", "repo_url", "fix_commit", "cwes", "published", "project", "ecosystems")
 
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
@@ -58,7 +58,7 @@ def ingest_cvefixes(db_path: Path) -> list[dict]:
         url = (url or "").rstrip("/")
         project = "/".join(url.split("/")[-2:]) if url else ""
         rec = {"cve_id": cve, "repo_url": url, "fix_commit": sha, "cwes": sorted(cwes.get(cve, ())),
-               "published": (pub or "")[:10], "project": project}
+               "published": (pub or "")[:10], "project": project, "ecosystems": []}
         out[(cve, url, sha)] = rec
     result = [out[k] for k in sorted(out)]
     assert_clean(result)
@@ -174,6 +174,7 @@ def select(rows: list[dict], repos_meta: dict, repo_root: Path, cfg: dict) -> tu
     holdout_from = str(cfg.get("holdout_from", "2026-01-01"))
     seed = int(cfg["seed"])
     dev_fraction = float(cfg.get("dev_fraction", 0.2))
+    max_kb = int(cfg.get("max_repo_kb") or 0)
 
     counts: dict[str, int] = {"input": len(rows)}
     held: list[str] = []
@@ -212,6 +213,9 @@ def select(rows: list[dict], repos_meta: dict, repo_root: Path, cfg: dict) -> tu
             continue
         if meta.get("is_mirror") or not meta.get("github_maintained", True):
             drop("mirror_or_not_github_maintained")
+            continue
+        if max_kb and int(meta.get("size_kb") or 0) > max_kb:
+            drop("repo_too_large")  # DESIGN §10.5 single-repository cap
             continue
         repo = repo_root / meta["local"]
         if not (repo / ".git").exists() and not (repo / "HEAD").exists():
@@ -257,5 +261,75 @@ def select(rows: list[dict], repos_meta: dict, repo_root: Path, cfg: dict) -> tu
                           cwes=sorted(set(cwes)), published=str(r.get("published", "")),
                           language=language, split=project_split(r["project"], seed, dev_fraction),
                           languages=langs))
+    limit = int(cfg.get("limit") or 0)
+    if limit and len(out) > limit:
+        # seeded uniform subset (DESIGN §10.5 축소 규칙); the cut is recorded
+        out.sort(key=lambda t: stable_int(seed, "limit", t.cve_id))
+        counts["over_limit"] = len(out) - limit
+        out = sorted(out[:limit], key=lambda t: t.cve_id)
     counts["selected"] = len(out)
     return out, counts, held
+
+
+# --------------------------------------------------------------------------
+# metadata-only pre-sample (before cloning; DESIGN §10.5 "축소 규칙")
+# --------------------------------------------------------------------------
+
+def presample(rows: list[dict], applicable: set[int], before: str, per_group: int, seed: int,
+              group_key: str = "ecosystems") -> tuple[list[dict], dict]:
+    """Draw up to `per_group` CVEs per group (e.g. ecosystem) from metadata alone.
+
+    Applies the filters that need no clone, in the order `select` uses
+    (publication date, holdout cut-off, single fix commit, SAST-applicable
+    CWE) and then a seeded uniform draw per group, at most one CVE per
+    project so that one repository cannot dominate the sample. The full
+    `select` filters still run on the drawn rows after cloning. Counts are
+    returned for the data card.
+    """
+    counts: dict[str, int] = {"input_cves": 0}
+    by_cve: dict[str, list[dict]] = {}
+    for r in rows:
+        by_cve.setdefault(r["cve_id"], []).append(r)
+    counts["input_cves"] = len(by_cve)
+    pool: dict[str, list[tuple[int, str]]] = {}
+
+    def drop(k):
+        counts[k] = counts.get(k, 0) + 1
+
+    for cve, items in sorted(by_cve.items()):
+        r = items[0]
+        pub = str(r.get("published") or "")
+        if not pub:
+            drop("no_published_date")
+            continue
+        if pub >= before:
+            drop("on_or_after_holdout_cutoff")
+            continue
+        if len({(i["repo_url"].lower(), i["fix_commit"]) for i in items}) > 1:
+            drop("multiple_fix_commits")
+            continue
+        if not set(int(c) for c in r.get("cwes", [])) & applicable:
+            drop("cwe_not_sast_applicable")
+            continue
+        groups = r.get(group_key) or ["all"]
+        if len(groups) != 1:
+            drop("several_groups")
+            continue
+        pool.setdefault(groups[0], []).append((stable_int(seed, "presample", cve), cve))
+    out: list[dict] = []
+    for g, items in sorted(pool.items()):
+        counts[f"eligible[{g}]"] = len(items)
+        seen: set[str] = set()
+        taken = 0
+        for _, cve in sorted(items):
+            proj = by_cve[cve][0]["project"].lower()
+            if proj in seen:
+                continue
+            if taken >= per_group:
+                break
+            seen.add(proj)
+            out.append(by_cve[cve][0])
+            taken += 1
+        counts[f"drawn[{g}]"] = taken
+    out.sort(key=lambda r: r["cve_id"])
+    return out, counts

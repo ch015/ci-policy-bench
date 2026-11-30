@@ -37,7 +37,7 @@ def test_ingest_keeps_only_allowlisted_fields(tmp_path):
     rows = ingest_cvefixes(db)
     assert [r["cve_id"] for r in rows] == ["SYN-1", "SYN-2"]
     assert rows[0] == {"cve_id": "SYN-1", "repo_url": "https://example.invalid/o/r1", "fix_commit": "aaa",
-                       "cwes": [89], "published": "2023-01-05", "project": "o/r1"}
+                       "cwes": [89], "published": "2023-01-05", "project": "o/r1", "ecosystems": []}
     blob = repr(rows)
     for bad in ("Fake Person", "example.invalid/o/r1@", "secret_old_code", "fake.person@"):
         assert bad not in blob

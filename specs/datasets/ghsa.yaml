@@ -1,0 +1,13 @@
+# GitHub Advisory Database (DESIGN §4.1). Data license CC BY 4.0
+# (github/advisory-database LICENSE.md). v0.2 real-data source for fix
+# commits: reviewed advisories, pinned by commit. Fetched as a blobless
+# sparse checkout of the advisory years used by v0.2 (`cpb fetch ghsa`).
+name: ghsa
+license: "CC-BY-4.0"
+url: "https://github.com/github/advisory-database.git"
+commit: "322bd4662613dad4cbccd2c18253723f32847d5d"   # main, committed 2026-11-30T00:36:01Z
+sparse:
+  - advisories/github-reviewed/2022
+  - advisories/github-reviewed/2023
+  - advisories/github-reviewed/2024
+  - advisories/github-reviewed/2025

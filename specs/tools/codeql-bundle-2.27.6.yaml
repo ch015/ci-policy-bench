@@ -1,0 +1,21 @@
+# CodeQL bundle v2.27.6 (CLI + standard query packs), release
+# github/codeql-action `codeql-bundle-v2.27.6`. GitHub CodeQL Terms and
+# Conditions apply: download only after reading and accepting them
+# (`cpb fetch codeql --accept-codeql-terms`); never redistributed.
+# sha256 values are the release's .checksum.txt files (checked 2026-11-30).
+# Query packs inside: codeql/python-queries 1.9.2, codeql/javascript-queries 2.5.2.
+name: codeql-bundle
+version: "2.27.6"
+files:
+  - platform: linux-arm64
+    name: codeql-bundle-linux-arm64.tar.gz
+    url: "https://github.com/github/codeql-action/releases/download/codeql-bundle-v2.27.6/codeql-bundle-linux-arm64.tar.gz"
+    checksum: "sha256:b582b902bf31528a2dcb35b6dbdad58287cefb0f02f33dcc0ccdfd1b3f80a581"
+  - platform: linux64
+    name: codeql-bundle-linux64.tar.gz
+    url: "https://github.com/github/codeql-action/releases/download/codeql-bundle-v2.27.6/codeql-bundle-linux64.tar.gz"
+    checksum: "sha256:89824352b54c92eaff54dfcd27cfada6cb579a4c09d6668eba01a32d5a63745d"
+  - platform: osx64
+    name: codeql-bundle-osx64.tar.gz
+    url: "https://github.com/github/codeql-action/releases/download/codeql-bundle-v2.27.6/codeql-bundle-osx64.tar.gz"
+    checksum: "sha256:991a83be952f0276c1901bc27b40f4898a2d44a91ab752607aa0ce7c5c17e27a"

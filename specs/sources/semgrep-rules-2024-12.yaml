@@ -1,0 +1,7 @@
+# semgrep-rules snapshot just before the 2024-12-13 license change
+# (DESIGN §4.3, §4.5-2(c)): LGPL-2.1 + Commons Clause v1.0. Used for every
+# published v0.2 Semgrep number. Not copied into this repository.
+name: semgrep-rules-2024-12
+license: "LGPL-2.1 + Commons Clause v1.0"
+url: "https://github.com/semgrep/semgrep-rules.git"
+commit: "0f5a85ceab1b82b193d0eaa418784c932d237d68"

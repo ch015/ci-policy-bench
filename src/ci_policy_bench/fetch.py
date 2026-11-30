@@ -65,11 +65,80 @@ def fetch_dataset(spec_path: Path, dest_dir: Path) -> list[Path]:
     return out
 
 
-def clone_repo(url: str, dest: Path) -> Path:
-    """Blobless clone (fetches blobs on demand at checkout)."""
+def clone_repo(url: str, dest: Path, blobless: bool = True) -> Path:
+    """Clone without a working tree. Blobless by default (blobs fetched on demand).
+
+    Real runs use `blobless=False`: snapshots read thousands of blobs with
+    `git cat-file --batch`, and a partial clone would fetch them one by one.
+    """
     if (dest / ".git").exists():
         git(dest, "fetch", "-q", "--tags", "origin")
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
-    git(None, "clone", "-q", "--filter=blob:none", "--no-checkout", url, str(dest))
+    args = ["clone", "-q", "--no-checkout"] + (["--filter=blob:none"] if blobless else [])
+    git(None, *args, url, str(dest))
     return dest
+
+
+def fetch_pinned_git(url: str, dest: Path, sha: str, sparse: list[str] | None = None) -> Path:
+    """Clone `url` (if needed), fetch exactly `sha` and check it out detached.
+
+    With `sparse`, a blobless sparse checkout of only those directories
+    (used for the advisory database). Fails unless HEAD equals `sha`.
+    """
+    if len(sha) != 40:
+        raise CpbError(f"pin a full 40-hex commit sha, got {sha!r}")
+    if not (dest / ".git").exists():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        args = ["clone", "-q", "--no-checkout"]
+        if sparse:
+            args += ["--filter=blob:none", "--sparse", "--depth", "1"]
+        git(None, *args, url, str(dest))
+    git(dest, "fetch", "-q", "--depth", "1", "origin", sha) if sparse else git(dest, "fetch", "-q", "origin", sha)
+    if sparse:
+        git(dest, "sparse-checkout", "set", *sparse)
+    git(dest, "checkout", "-q", "--detach", sha)
+    head = git(dest, "rev-parse", "HEAD").strip()
+    if head != sha:
+        raise CpbError(f"{dest}: HEAD {head} != pinned {sha}")
+    return dest
+
+
+CODEQL_TERMS = "https://github.com/github/codeql-cli-binaries/blob/main/LICENSE.md"
+
+
+def fetch_codeql(spec_path: Path, dest: Path, accept_terms: bool, platform_key: str) -> Path:
+    """Download the pinned CodeQL bundle, verify sha256, extract to dest/codeql.
+
+    Requires explicit acceptance of the GitHub CodeQL Terms and Conditions
+    (DESIGN §4.5-3, §10.3): `--accept-codeql-terms`. The bundle is never
+    redistributed by this project.
+    """
+    if not accept_terms:
+        raise CpbError("CodeQL is licensed under the GitHub CodeQL Terms and Conditions "
+                       f"({CODEQL_TERMS}). Read them; if you accept, rerun with --accept-codeql-terms.")
+    spec = yaml.safe_load(Path(spec_path).read_text(encoding="utf-8"))
+    files = {f["platform"]: f for f in spec["files"]}
+    if platform_key not in files:
+        raise CpbError(f"no bundle for platform {platform_key!r} in {spec_path}; have {sorted(files)}")
+    f = files[platform_key]
+    dest.mkdir(parents=True, exist_ok=True)
+    archive = dest / f["name"]
+    if not archive.exists():
+        tmp = archive.with_suffix(archive.suffix + ".part")
+        try:
+            with urllib.request.urlopen(f["url"]) as resp, tmp.open("wb") as fh:  # noqa: S310 (pinned URL)
+                shutil.copyfileobj(resp, fh, 1 << 20)
+            verify(tmp, f["checksum"])
+        except (OSError, CpbError):
+            tmp.unlink(missing_ok=True)
+            raise
+        tmp.replace(archive)
+    else:
+        verify(archive, f["checksum"])
+    out = dest / "codeql"
+    if not (out / "codeql").exists():
+        import tarfile
+        with tarfile.open(archive, "r:gz") as tf:
+            tf.extractall(dest, filter="data")
+    return out
