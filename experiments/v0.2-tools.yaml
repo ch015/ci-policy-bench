@@ -1,7 +1,7 @@
 # Shared tool definitions for the v0.2 real-tool experiments (included by
 # experiments/v0.2-*.yaml). NOT runnable offline: see README "v0.2 실제 실행".
 #
-# Every external tool runs in a container with `--network none`, a
+# By default every external tool runs in a container with `--network none`, a
 # read-only root filesystem and the caller's uid (DESIGN §10.3). Images are
 # pinned by digest. `docker` and `docker_host` can be overridden with the
 # CPB_DOCKER and CPB_DOCKER_HOST environment variables.

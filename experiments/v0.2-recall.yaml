@@ -1,7 +1,8 @@
 # E1 (DESIGN §8.1) on real data: a seeded sample of GHSA fix commits
 # (PyPI, npm; advisories 2022-2025 published before the 2026-01-01 holdout
 # cut-off), scanned at V- and V+ with the pinned Semgrep CE and CodeQL in
-# network-off containers. A first, small-sample result, NOT the
+# containers (`--network none`) or, with CPB_NO_CONTAINER=1, on the host
+# (the v0.2 result was a host run, DESIGN §9.5). A first, small-sample result, NOT the
 # preregistered test run (DESIGN §2.2: preregistration is still open).
 # Steps (README "v0.2 실제 실행"):
 #   cpb fetch ghsa --spec specs/datasets/ghsa.yaml --dest data/ghsa

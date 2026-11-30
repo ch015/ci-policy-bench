@@ -1,5 +1,6 @@
 # E3 (DESIGN §6.3-1, §7.3) pilot: PR replay on 4 repositories with the
-# pinned Semgrep CE and CodeQL in network-off containers. A first,
+# pinned Semgrep CE and CodeQL in containers (`--network none`) or, with
+# CPB_NO_CONTAINER=1, on the host (the v0.2 result was a host run). A first,
 # small-sample run of the method, NOT the stratified 30-50 repository
 # friction sample of DESIGN §4.4. The repositories come from the v0.2
 # GHSA sample clones (OSI license, GitHub-maintained, not mirrors per
