@@ -1,0 +1,35 @@
+# E3 (DESIGN §6.3-1, §7.3) pilot: PR replay on 4 repositories with the
+# pinned Semgrep CE and CodeQL in network-off containers. A first,
+# small-sample run of the method, NOT the stratified 30-50 repository
+# friction sample of DESIGN §4.4. The repositories come from the v0.2
+# GHSA sample clones (OSI license, GitHub-maintained, not mirrors per
+# data/v02/repos.yaml); heads are the last first-parent commit on or
+# before 2025-06-30. GitPython and guarddog land PRs as merge commits;
+# hono and ipx squash-merge, so every first-parent commit is a landing point.
+# FBR and FB/100 need human triage labels (`cpb triage`), which do not exist.
+kind: replay
+name: v0.2-replay
+seed: 20261130
+include: [experiments/v0.2-tools.yaml]
+
+repos_meta: data/v02/repos.yaml
+repo_root: data/repos
+workdir: work/v0.2-replay
+results_dir: results
+parallel: 2
+
+replay:
+  since: "2025-01-01"
+  until: "2025-06-30"
+  max_prs: 10
+  repos:
+    - {project: gitpython-developers/GitPython, head: 9989a18151b773c656416fa6bc301eb5f57210e8, mode: merges}
+    - {project: DataDog/guarddog, head: 4fa69840bf809184ae2190f90802d9c342170372, mode: merges}
+    - {project: honojs/hono, head: 5149aa421bef92d3a495287f2f67bca4382bad39, mode: first_parent}
+    - {project: unjs/ipx, head: 1d1cfeaeac6a465b2f3d57f87f3e0a5be852c35c, mode: first_parent}
+
+select:
+  languages: [python, javascript, typescript]
+  osi_allowlist: specs/spdx/osi-allowlist.yaml
+
+bootstrap: {B: 2000}
