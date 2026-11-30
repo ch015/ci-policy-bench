@@ -13,16 +13,24 @@ def _f(x, pct=True):
     return f"{100 * x:.1f}%" if pct else f"{x:.3f}"
 
 
-def _ci(m, pct=True):
+def _ci(m, pct=True, k=None, n=None, clusters=None):
+    """Point estimate and CI. A zero-width bootstrap interval, or one from
+    fewer than 10 clusters, is shown as a Clopper-Pearson interval from the
+    counts and marked CP (review MN-02)."""
     lo, hi = m["ci"]
-    return f"{_f(m['est'], pct)} [{_f(lo, pct)}, {_f(hi, pct)}]"
+    tag = ""
+    if k is not None and n and (lo == hi or (clusters is not None and clusters < 10)):
+        from .scoring.stats import clopper_pearson
+        lo, hi = clopper_pearson(int(k), int(n), 0.05)
+        tag = " CP"
+    return f"{_f(m['est'], pct)} [{_f(lo, pct)}, {_f(hi, pct)}]{tag}"
 
 
-def _pre(m):
+def _pre(m, k=None, n=None, clusters=None):
     """Recall_fix^pre: unknown rule/publication dates are not shown as 0 (review M-07)."""
     if m["est"] is None and m.get("n_unknown_cves"):
         return f"n/a ({m['n_unknown_cves']} unknown; bounds {_f(m['lower'])}–{_f(m['upper'])})"
-    return _ci(m)
+    return _ci(m, k=k, n=n, clusters=clusters)
 
 
 def render(run_dir: Path) -> str:
@@ -36,7 +44,8 @@ def render(run_dir: Path) -> str:
         lines += ["> **Synthetic sample.** Repositories, CVE-like IDs and recorded SARIF are made-up",
                   "> fixtures. The numbers below check that the pipeline works; they say nothing",
                   "> about any real tool or project.", ""]
-    lines += [f"- Run: `{run_dir.name}`",
+    from .runner import provenance_line
+    lines += [f"- Run: `{run_dir.name}`", provenance_line(run_dir),
               f"- Split: `{s['split']}`, CVEs: {s['n_cves']}, projects: {s['n_projects']}",
               f"- Matching: loc=`{s['matching']['loc']}`, cwe=`{s['matching']['cwe']}`, k={s['matching']['k']}",
               f"- CWE hierarchy: {s.get('cwe_hierarchy')}",
@@ -59,15 +68,19 @@ def render(run_dir: Path) -> str:
     lines += ["## Recall and residual alerts (RQ1, RQ2b)", "",
               "Recall_loc = Recall_fix + RAR. Failed runs count as misses; `excl. failed` drops them. "
               "A union whose parts partly failed uses the parts that ran (`partial`). "
-              "Recall_fix^pre is n/a when a rule or publication date is unknown; the bounds treat unknown as miss / hit.", "",
+              "Recall_fix^pre is n/a when a rule or publication date is unknown; the bounds treat unknown as miss / hit. "
+              "CP marks a Clopper-Pearson interval (no clustering), shown when the bootstrap interval has zero width "
+              "or there are fewer than 10 projects.", "",
               "| policy | n | failed / partial | Recall_loc | Recall_fix | RAR | Pers | Recall_fix^pre | chance Recall_loc | excess | Recall_fix excl. failed | project-weighted Recall_fix |",
               "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     lvl = s["matching"]["loc"]
+    ncl = s["n_projects"]
     for pid, m in s["policies"].items():
+        c, n = m["counts"], m["n"]
         lines.append(
-            f"| `{pid}` | {m['n']} | {m['n_failed']} / {m['n_partial']} | {_ci(m['recall_loc'])} | "
-            f"{_ci(m['recall_fix'])} | {_ci(m['rar'])} | "
-            f"{_ci(m['pers'])} | {_pre(m['recall_fix_pre'])} | {_f(m['chance_recall_loc'].get(lvl))} | "
+            f"| `{pid}` | {m['n']} | {m['n_failed']} / {m['n_partial']} | {_ci(m['recall_loc'], k=c['det_loc'], n=n, clusters=ncl)} | "
+            f"{_ci(m['recall_fix'], k=c['det_fix'], n=n, clusters=ncl)} | {_ci(m['rar'], k=c['res'], n=n, clusters=ncl)} | "
+            f"{_ci(m['pers'], k=c['res'], n=c['det_loc'], clusters=ncl)} | {_pre(m['recall_fix_pre'], k=c['det_fix_pre'], n=n, clusters=ncl)} | {_f(m['chance_recall_loc'].get(lvl))} | "
             f"{_f(m['excess_loc'])} | {_f(m['recall_fix_excl_failed'])} | {_f(m['project_weighted']['recall_fix'])} |")
     lines += ["", "### Counts and flags", "",
               "| policy | det_loc | det_fix | res | det_fix^pre | matched alerts with unknown rule date | fixture-leak flagged | Recall_fix without leak-flagged | new alerts at fix location | func→line fallback CVEs |",

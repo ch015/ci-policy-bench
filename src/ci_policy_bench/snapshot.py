@@ -85,6 +85,12 @@ def index_snapshot(repo: Path, sha: str, languages: set[str]) -> tuple[dict[str,
     return index, texts
 
 
+# Version of how tool snapshots are materialized. Part of the run-cache key
+# (review MJ-03): 1 = git archive (v0.1 before M-02), 2 = blobs from the tree,
+# symlinks and submodules skipped, outside any git work tree (v0.2).
+SNAPSHOT_FORMAT = 2
+
+
 def checkout(repo: Path, sha: str, dest: Path) -> Path:
     """Materialize the tree of `sha` into `dest` for tools (no .git).
 

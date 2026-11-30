@@ -34,6 +34,7 @@ class RunResult:
     wall_ms: int
     sarif_path: str | None
     message: str = ""
+    cached: bool = False  # wall_ms is from the earlier run that produced the cached SARIF
 
     def to_dict(self) -> dict:
         # wall_ms is a measurement and varies between runs; it is kept in the
@@ -154,6 +155,11 @@ class ExternalTool(ToolAdapter):
         return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env={**os.environ, **self.env})
 
     def reported_version(self) -> str | None:
+        if "_reported" not in self.__dict__:
+            self._reported = self._query_version()
+        return self._reported
+
+    def _query_version(self) -> str | None:
         if self.bin() is None:
             return None
         try:

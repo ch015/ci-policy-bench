@@ -6,6 +6,7 @@ locations and provenance per CVE.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import platform
@@ -27,19 +28,46 @@ ROOT = Path(".")
 TOOLS_LOCK = Path("specs/tools.lock.yaml")
 
 
+_CODE_FP: str | None = None
+
+
+def code_fingerprint() -> str:
+    """sha256 over this package's source files (review MJ-03, MN-01).
+
+    `__version__` stays 0.2.0 while code changes, so the run id and the run
+    cache key also hash the code itself.
+    """
+    global _CODE_FP
+    if _CODE_FP is None:
+        root = Path(__file__).resolve().parent
+        h = hashlib.sha256()
+        for f in sorted(root.rglob("*.py")):
+            h.update(f.relative_to(root).as_posix().encode() + b"\0" + f.read_bytes() + b"\0")
+        _CODE_FP = h.hexdigest()
+    return _CODE_FP
+
+
+def cache_key(fingerprint: dict) -> str:
+    from .snapshot import SNAPSHOT_FORMAT
+    return sha256_bytes(canonical_json({"tool": fingerprint, "code": code_fingerprint(),
+                                        "snapshot_format": SNAPSHOT_FORMAT}).encode())[:16]
+
+
 def cached_run(ad: ToolAdapter, fingerprint: dict, snap: Path, out: Path, ctx: dict, cache_dir: str | None):
     """Run `ad`, or reuse a successful earlier SARIF for the same tool and commit.
 
     The cache key is the tool's full fingerprint (engine version, image id,
-    rules HEAD, suite, ...) plus the commit SHA, so any change to the tool
-    misses the cache (DESIGN §10.4 run cache). Only `ok` runs are cached.
+    rules HEAD, suite, scan flags), this package's code hash and the snapshot
+    format version, plus the commit SHA, so a change to the tool, to cpb or
+    to how snapshots are made misses the cache (DESIGN §10.4; review MJ-03).
+    Only `ok` runs are cached.
     The wall time of the original run is returned with the cached SARIF.
     """
     from .tools.base import RunResult
     sha = ctx.get("sha")
     if not cache_dir or not sha or ad.cfg.get("adapter") == "recorded":  # recorded SARIF is keyed by CVE/role
         return ad.run(snap, out, ctx)
-    key = sha256_bytes(canonical_json(fingerprint).encode())[:16]
+    key = cache_key(fingerprint)
     base = Path(cache_dir) / ad.id / key
     hit, meta = base / f"{sha}.sarif", base / f"{sha}.json"
     roots = [str(snap.resolve()), str(snap)]
@@ -55,7 +83,7 @@ def cached_run(ad: ToolAdapter, fingerprint: dict, snap: Path, out: Path, ctx: d
                 text = text.replace(old, cur)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(text, encoding="utf-8")
-        return RunResult("ok", int(m["wall_ms"]), str(out), "")
+        return RunResult("ok", int(m["wall_ms"]), str(out), "", cached=True)
     rr = ad.run(snap, out, ctx)
     if rr.status == "ok" and rr.sarif_path:
         base.mkdir(parents=True, exist_ok=True)
@@ -82,10 +110,11 @@ class ToolSet:
         for ad in self.adapters:
             langs = ad.languages()
             if languages is not None and langs is not None and not (langs & languages):
-                runs.append({**ctx, "tool": ad.id, "status": "na", "message": "", "wall_ms": 0})
+                runs.append({**ctx, "tool": ad.id, "status": "na", "message": "", "wall_ms": 0, "cached": False})
                 continue
             rr = cached_run(ad, self.fingerprints[ad.id], snap, sarif_dir / f"{ad.id}.sarif", ctx, self.cache_dir)
-            runs.append({**ctx, "tool": ad.id, "status": rr.status, "message": rr.message, "wall_ms": rr.wall_ms})
+            runs.append({**ctx, "tool": ad.id, "status": rr.status, "message": rr.message, "wall_ms": rr.wall_ms,
+                         "cached": rr.cached})
             if rr.status != "ok":
                 continue
             alerts += normalize_sarif(load_sarif(Path(rr.sarif_path)), ad.id, ad.fmt, ad.sarif_root(snap),
@@ -106,7 +135,7 @@ def content_run_id(cfg: dict, extra: object, fingerprints: dict) -> str:
              if k not in ("workdir", "results_dir", "repo_root", "parallel", "keep_snapshots", "tool_cache")
              and not k.startswith("_")}
     h = sha256_bytes((canonical_json(clean) + canonical_json(extra) + canonical_json(fingerprints)
-                      + __version__).encode())
+                      + __version__ + code_fingerprint()).encode())
     return f"{cfg['name']}-{h[:12]}"
 
 
@@ -133,6 +162,7 @@ def manifest(cfg: dict, run_id: str, fingerprints: dict, started: str, extra: di
         "cpu_count": os.cpu_count(),
         "repo_commit": repo_commit,
         "repo_dirty": dirty,
+        "code_sha256": code_fingerprint(),
         "started_utc": started,
         "finished_utc": now_utc(),
         **extra,
@@ -142,3 +172,16 @@ def manifest(cfg: dict, run_id: str, fingerprints: dict, started: str, extra: di
 
 def now_utc() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def provenance_line(run_dir: Path) -> str:
+    """One report line saying which code produced the run (review MN-01)."""
+    from .util import read_json
+    m = Path(run_dir) / "manifest.json"
+    if not m.exists():
+        return "- Code: unknown (no manifest)"
+    man = read_json(m)
+    commit = (man.get("repo_commit") or "unknown")[:12]
+    code = (man.get("code_sha256") or "unknown")[:12]
+    warn = " — **uncommitted changes: not a publishable run**" if man.get("repo_dirty") else ""
+    return f"- Code: commit `{commit}`, cpb source sha256 `{code}`{warn}"

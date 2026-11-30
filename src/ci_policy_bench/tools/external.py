@@ -11,6 +11,7 @@ tools run only in the v0.2 experiments (README).
 from __future__ import annotations
 
 import hashlib
+import os
 import threading
 from pathlib import Path
 
@@ -185,9 +186,42 @@ class CodeQLAdapter(ExternalTool):
                      f"--output={out_sarif}", "--no-download", *tune])
         return cmds
 
+    _dist_cache: dict[str, str] = {}
+
+    def dist_root(self) -> Path | None:
+        if self.container is not None:
+            return self.path("bundle")
+        b = self.bin()
+        return Path(b).resolve().parent if b else None
+
+    def dist_fingerprint(self) -> str:
+        """Hash of the CodeQL distribution's file list (paths and sizes).
+
+        Cheaper than hashing ~GBs of content and enough to tell bundles apart;
+        the bundle archive's sha256 is checked by `cpb fetch codeql`.
+        """
+        root = self.dist_root()
+        if root is None or not root.exists():
+            return "missing"
+        k = str(root)
+        if k not in self._dist_cache:
+            h = hashlib.sha256()
+            for dirpath, dirnames, filenames in sorted(os.walk(root)):
+                dirnames.sort()
+                for fn in sorted(filenames):
+                    fp = Path(dirpath) / fn
+                    try:
+                        size = fp.stat().st_size
+                    except OSError:
+                        continue
+                    h.update(f"{fp.relative_to(root).as_posix()}:{size}\n".encode())
+            self._dist_cache[k] = h.hexdigest()
+        return self._dist_cache[k]
+
     def version(self) -> dict:
         v = super().version()
         v["suite"] = self.cfg["suite"]
+        v["dist_fingerprint"] = self.dist_fingerprint()
         return v
 
     _locks: dict[str, threading.Lock] = {}
@@ -202,8 +236,12 @@ class CodeQLAdapter(ExternalTool):
         sha = ctx.get("sha")
         if cache is None or not sha:
             return self._exec(snapshot, out_sarif)
+        # Database depends on where it was built, the CLI and its bundled
+        # extractors (review MJ-03: the bundle is mounted separately from the
+        # image, so the image digest alone did not cover it).
         where = "c" + hashlib.sha256(self.container.image.encode()).hexdigest()[:8] if self.container else "host"
-        key = f"{where}-{self.cfg['language']}-{self.cfg.get('build_mode', 'none')}-{sha}"
+        dist = hashlib.sha256(f"{self.reported_version()}|{self.dist_fingerprint()}".encode()).hexdigest()[:12]
+        key = f"{where}-{dist}-{self.cfg['language']}-{self.cfg.get('build_mode', 'none')}-{sha}"
         host_db = cache / key
         with self._locks_guard:
             lock = self._locks.setdefault(str(host_db), threading.Lock())

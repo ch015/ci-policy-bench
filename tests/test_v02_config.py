@@ -55,3 +55,66 @@ def test_select_limit_is_a_seeded_subset(tmp_path, monkeypatch):
         picks.append([t["cve_id"] for t in read_jsonl(tmp_path / f"w{i}/targets.jsonl")])
         assert sel["selected"] == 3 and sel["over_limit"] >= 1
     assert picks[0] == picks[1] and picks[0] == sorted(picks[0])
+
+
+def test_mn12_limit_subset_depends_on_the_seed(tmp_path, monkeypatch):
+    """Review MN-12: the old assertion could not tell a seeded draw from the
+    first N ids. Different seeds must give different subsets, and at least
+    one subset must differ from the alphabetical first N."""
+    monkeypatch.chdir(REPO_ROOT)
+    from ci_policy_bench.pipeline import stage_select
+    picks = {}
+    for seed in range(1, 7):
+        cfg = load_experiment(Path("examples/sample/experiment.yaml"))
+        cfg.update(seed=seed, workdir=str(tmp_path / f"w{seed}"), repo_root=str(tmp_path / f"r{seed}"))
+        full = dict(cfg["select"])
+        cfg["select"] = dict(full, limit=3)
+        stage_select(cfg)
+        picks[seed] = tuple(t["cve_id"] for t in read_jsonl(tmp_path / f"w{seed}/targets.jsonl"))
+    cfg = load_experiment(Path("examples/sample/experiment.yaml"))
+    cfg.update(workdir=str(tmp_path / "wall"), repo_root=str(tmp_path / "rall"))
+    stage_select(cfg)
+    first3 = tuple(sorted(t["cve_id"] for t in read_jsonl(tmp_path / "wall/targets.jsonl"))[:3])
+    assert len(set(picks.values())) > 1
+    assert any(p != first3 for p in picks.values())
+
+
+def test_mn01_run_id_and_report_track_the_code(tmp_path, monkeypatch):
+    """Review MN-01: run ids hashed config, tools and __version__ only, so a
+    code change overwrote results/<run_id>; reports did not show the commit."""
+    monkeypatch.chdir(REPO_ROOT)
+    import ci_policy_bench.runner as runner
+    from ci_policy_bench.pipeline import stage_score, stage_tools
+    from ci_policy_bench.report import write_report
+    ids = []
+    for fp in (None, "f" * 64):
+        if fp:
+            monkeypatch.setattr(runner, "_CODE_FP", fp)
+        cfg = load_experiment(Path("examples/sample/experiment.yaml"))
+        cfg.update(workdir=str(tmp_path / "w"), results_dir=str(tmp_path / "r"), repo_root=str(tmp_path / "repos"))
+        run = stage_tools(cfg)
+        ids.append(run.name)
+    assert ids[0] != ids[1]
+    stage_score(run)
+    text = write_report(run).read_text()
+    assert "cpb source sha256 `ffffffffffff`" in text and "- Code: commit" in text
+
+
+def test_mn02_degenerate_intervals_are_shown_as_exact_intervals(tmp_path, monkeypatch):
+    """Review MN-02: with 3 projects the bootstrap gives [0.0%, 0.0%] or other
+    degenerate intervals; the report shows Clopper-Pearson (CP) instead."""
+    monkeypatch.chdir(REPO_ROOT)
+    from ci_policy_bench.pipeline import stage_score, stage_tools
+    from ci_policy_bench.report import write_report
+    cfg = load_experiment(Path("examples/sample/experiment.yaml"))
+    cfg.update(workdir=str(tmp_path / "w"), results_dir=str(tmp_path / "r"), repo_root=str(tmp_path / "repos"))
+    run = stage_tools(cfg)
+    stage_score(run)
+    row = next(l for l in write_report(run).read_text().splitlines() if l.startswith("| `grep:all` | 7 | 0 / 0"))
+    assert "85.7% [42.1%, 99.6%] CP" in row and "0.0% [0.0%, 9.2%]" not in row
+    assert "[0.0%, 0.0%]" not in row  # Recall_fix^pre 0/7 -> CP [0.0%, 41.0%]
+    from ci_policy_bench.scoring.friction import score_friction
+    from ci_policy_bench.scoring.recall import build_policies
+    prs = [{"pr": f"p{i}", "project": f"q{i % 2}"} for i in range(5)]
+    r = score_friction(prs, [], [], build_policies([{"id": "p", "tools": ["t"]}], {"t"}), None, B=20, seed=1)["p"]
+    assert r["block_rate"]["ci"] == [0.0, 0.0] and r["block_rate"]["cp_ci"][1] > 0.4

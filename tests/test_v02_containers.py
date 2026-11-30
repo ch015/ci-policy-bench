@@ -176,3 +176,64 @@ def test_semgrep_has_no_per_rule_timeout_and_flags_key_the_cache(tmp_path):
     assert cmd[cmd.index("--timeout") + 1] == "0" and cmd[cmd.index("--timeout-threshold") + 1] == "0"
     other = SemgrepAdapter({"id": "s", "adapter": "semgrep", "rules_root": "rules", "rule_timeout_s": 5}, tmp_path)
     assert ad.scan_flags() != other.scan_flags()
+
+
+def test_mj03_run_cache_misses_when_code_or_snapshot_format_changes(tmp_path, fake_semgrep, monkeypatch):
+    """Review MJ-03(a): the run cache key covers cpb's code and the snapshot
+    format, not only the tool fingerprint and commit."""
+    import ci_policy_bench.runner as runner
+    import ci_policy_bench.snapshot as snapshot
+    _rules(tmp_path)
+    ad = SemgrepAdapter({"id": "s", "adapter": "semgrep", "rules_root": "rules", "binary": str(fake_semgrep)}, tmp_path)
+    fp = {"v": 1}
+    k0 = runner.cache_key(fp)
+    monkeypatch.setattr(runner, "_CODE_FP", "0" * 64)
+    k1 = runner.cache_key(fp)
+    monkeypatch.setattr(snapshot, "SNAPSHOT_FORMAT", 99)
+    k2 = runner.cache_key(fp)
+    assert len({k0, k1, k2}) == 3
+    # an entry written under one key is not returned under another
+    snap = tmp_path / "snap"
+    snap.mkdir()
+    (snap / "a.py").write_text("eval(x)\n")
+    monkeypatch.setenv("FAKE_ONCE", str(tmp_path / "once"))
+    assert runner.cached_run(ad, fp, snap, tmp_path / "o1.sarif", {"sha": "c" * 40}, str(tmp_path / "c")).status == "ok"
+    monkeypatch.setattr(snapshot, "SNAPSHOT_FORMAT", 100)
+    assert runner.cached_run(ad, fp, snap, tmp_path / "o2.sarif", {"sha": "c" * 40}, str(tmp_path / "c")).status == "fail"
+
+
+def test_mj03_codeql_db_cache_rebuilds_for_another_cli_version(tmp_path, fake_docker, monkeypatch):
+    """Review MJ-03(b): a database built by 2.27.6 is not analyzed by 2.28.0."""
+    monkeypatch.setenv("FAKE_CODEQL_CREATES", str(tmp_path / "creates.txt"))
+    (tmp_path / "bundle").mkdir()
+    snap = tmp_path / "snap"
+    snap.mkdir()
+    (snap / "a.py").write_text("eval(x)\n")
+    cfg = {"adapter": "codeql", "language": "python", "bundle": "bundle", "db_cache": "dbc", "id": "d",
+           "suite": "codeql/python-queries@1.9.2:a.qls", "container": {"image": f"python@{DIGEST}"}}
+    assert CodeQLAdapter(cfg, tmp_path).run(snap, tmp_path / "d1/pre.sarif", {"sha": "f" * 40}).status == "ok"
+    monkeypatch.setenv("FAKE_CODEQL_VERSION", "2.28.0")
+    assert CodeQLAdapter(cfg, tmp_path).run(snap, tmp_path / "d2/pre.sarif", {"sha": "f" * 40}).status == "ok"
+    (tmp_path / "bundle" / "extra.jar").write_text("x")  # same version, different bundle content
+    CodeQLAdapter._dist_cache.clear()
+    assert CodeQLAdapter(cfg, tmp_path).run(snap, tmp_path / "d3/pre.sarif", {"sha": "f" * 40}).status == "ok"
+    assert len((tmp_path / "creates.txt").read_text().splitlines()) == 3
+
+
+def test_mn06_cache_hits_are_marked(tmp_path, fake_semgrep):
+    """Review MN-06: a cache hit returns the earlier run's wall time and must say so."""
+    from ci_policy_bench.runner import cached_run
+    _rules(tmp_path)
+    ad = SemgrepAdapter({"id": "s", "adapter": "semgrep", "rules_root": "rules", "binary": str(fake_semgrep)}, tmp_path)
+    snap = tmp_path / "snap"
+    snap.mkdir()
+    (snap / "a.py").write_text("eval(x)\n")
+    r1 = cached_run(ad, {"v": 1}, snap, tmp_path / "o1.sarif", {"sha": "b" * 40}, str(tmp_path / "c"))
+    r2 = cached_run(ad, {"v": 1}, snap, tmp_path / "o2.sarif", {"sha": "b" * 40}, str(tmp_path / "c"))
+    assert (r1.cached, r2.cached) == (False, True)
+    from ci_policy_bench.scoring.friction import timing_summary
+    from ci_policy_bench.scoring.recall import build_policies
+    pol = build_policies([{"id": "p", "tools": ["s"]}], {"s"})
+    t = timing_summary([{"pr": "a", "role": "head", "tool": "s", "wall_ms": 5, "cached": True},
+                        {"pr": "b", "role": "head", "tool": "s", "wall_ms": 5, "cached": False}], pol)
+    assert t["p"]["n_with_cached_runs"] == 1

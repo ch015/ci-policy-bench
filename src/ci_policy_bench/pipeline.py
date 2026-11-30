@@ -27,7 +27,7 @@ from .snapshot import checkout, index_snapshot, snapshot_root
 from .targets import load_list, seal_holdout, select
 from .tools import make_adapter
 from .tools.base import version_matches
-from .runner import cached_run, parallel_map
+from .runner import cached_run, code_fingerprint, parallel_map
 from .util import (CpbError, canonical_json, git, read_json, read_jsonl, sha256_bytes, sha256_file, split_lines,
                    write_json, write_jsonl)
 
@@ -141,7 +141,7 @@ def _run_id(cfg: dict, targets: list[Target], fingerprints: dict) -> str:
     clean["provenance"] = prov
     tgt = [{k: v for k, v in t.to_dict().items() if k != "repo"} for t in sorted(targets, key=lambda x: x.cve_id)]
     h = sha256_bytes((canonical_json(clean) + canonical_json(tgt) + canonical_json(fingerprints)
-                      + __version__).encode())
+                      + __version__ + code_fingerprint()).encode())
     return f"{cfg['name']}-{h[:12]}"
 
 
@@ -219,7 +219,8 @@ def stage_tools(cfg: dict) -> Path:
                 rr = cached_run(ad, fingerprints["tools"][ad.id], snap, sarif_path, ctx, cfg.get("tool_cache"))
                 runs_.append({"cve_id": t.cve_id, "role": role, "tool": ad.id, "status": rr.status,
                               "message": rr.message})
-                timing_.append({"cve_id": t.cve_id, "role": role, "tool": ad.id, "wall_ms": rr.wall_ms})
+                timing_.append({"cve_id": t.cve_id, "role": role, "tool": ad.id, "wall_ms": rr.wall_ms,
+                                "cached": rr.cached})
                 if rr.status != "ok":
                     continue
                 found = normalize_sarif(load_sarif(Path(rr.sarif_path)), ad.id, ad.fmt, ad.sarif_root(snap),
@@ -295,6 +296,7 @@ def _manifest(cfg, out: Path, fingerprints: dict, targets, started) -> dict:
         "cpu_count": os.cpu_count(),
         "repo_commit": repo_commit,
         "repo_dirty": dirty,
+        "code_sha256": code_fingerprint(),
         "started_utc": started,
         "finished_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "note": "timestamps and timing.jsonl vary between runs; scores.json and report.md must not",

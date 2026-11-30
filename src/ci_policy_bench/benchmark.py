@@ -52,8 +52,9 @@ def stage_benchmark(cfg: dict) -> Path:
     kept.sort(key=lambda a: a.key())
     write_json(out / "experiment.json", {k: v for k, v in cfg.items() if not k.startswith("_")})
     write_jsonl(out / "alerts.jsonl", [a.to_dict() for a in kept])
-    write_jsonl(out / "runs.jsonl", [{k: v for k, v in r.items() if k != "wall_ms"} for r in runs])
-    write_jsonl(out / "timing.jsonl", [{"tool": r["tool"], "wall_ms": r["wall_ms"]} for r in runs])
+    write_jsonl(out / "runs.jsonl", [{k: v for k, v in r.items() if k not in ("wall_ms", "cached")} for r in runs])
+    write_jsonl(out / "timing.jsonl", [{"tool": r["tool"], "wall_ms": r["wall_ms"], "cached": r.get("cached", False)}
+                                       for r in runs])
     write_json(out / "manifest.json", manifest(cfg, run_id, tools.fingerprints, started,
                                                {"benchmark": {"repo_name": b.get("name"), "sha": sha,
                                                               "expected": b["expected"]}}))
@@ -94,7 +95,7 @@ def score_benchmark(run_dir: Path) -> Path:
            "matching": "test-case file + CWE (564<-89; 328<-327 for CodeQL), DESIGN §6.2",
            "policies": res}
     write_json(run_dir / "benchmark.json", doc)
-    (run_dir / "report.md").write_text(render(doc, cfg), encoding="utf-8")
+    (run_dir / "report.md").write_text(render(doc, cfg, run_dir), encoding="utf-8")
     return run_dir / "benchmark.json"
 
 
@@ -102,9 +103,11 @@ def _p(x):
     return "—" if x is None else f"{100 * x:.1f}%"
 
 
-def render(doc: dict, cfg: dict) -> str:
+def render(doc: dict, cfg: dict, run_dir: Path | None = None) -> str:
+    from .runner import provenance_line
     b = doc["benchmark"]
     lines = [f"# ci-policy-bench benchmark report: {cfg['name']}", "",
+             *([provenance_line(run_dir)] if run_dir else []),
              f"- Benchmark: {b['name']} @ `{b['sha']}`, test cases: {b['n_tests']} (real vulnerabilities: {b['n_real']})",
              f"- Matching: {doc['matching']}", "- Score = 100 × mean over categories of J = TPR − FPR "
              "(point estimates; no CI in v0.2)", "",
