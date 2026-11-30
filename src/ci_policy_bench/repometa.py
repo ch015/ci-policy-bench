@@ -58,8 +58,9 @@ def meta_from_api(project: str, data: dict | None, today: dt.date) -> dict:
     """Pure mapping of one API response to a repos.yaml entry (tested offline)."""
     local = project.replace("/", "__")
     if data is None:
-        return {"spdx": None, "is_mirror": False, "github_maintained": False, "local": local,
-                "unavailable": True}
+        # not "unmaintained": select counts it as repo_unavailable_api (review MN-08)
+        return {"spdx": None, "is_mirror": False, "github_maintained": None, "local": local,
+                "unavailable": True, "retrieved": today.isoformat()}
     desc = str(data.get("description") or "").lower()
     pushed = str(data.get("pushed_at") or "")[:10]
     recent = False
@@ -74,6 +75,7 @@ def meta_from_api(project: str, data: dict | None, today: dt.date) -> dict:
         "size_kb": int(data.get("size") or 0),
         "full_name": data.get("full_name"),
         "local": local,
+        "retrieved": today.isoformat(),  # per entry: entries added later have their own date (MN-08)
     }
 
 

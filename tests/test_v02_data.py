@@ -87,7 +87,9 @@ def test_repo_meta_mapping():
     old = meta_from_api("o/r", {"pushed_at": "2023-01-01T00:00:00Z", "description": "Read-only mirror of x"}, today)
     assert old["is_mirror"] and not old["github_maintained"]
     assert meta_from_api("o/r", {"archived": True, "pushed_at": "2026-11-01"}, today)["github_maintained"] is False
-    assert meta_from_api("o/r", None, today)["unavailable"]
+    gone = meta_from_api("o/r", None, today)
+    assert gone["unavailable"] and gone["github_maintained"] is None and gone["retrieved"] == "2026-11-30"
+    assert m["retrieved"] == "2026-11-30"
 
 
 def test_fetch_pinned_git_and_codeql_terms(make_repo, tmp_path):
@@ -118,3 +120,29 @@ def test_fetch_pinned_git_and_codeql_terms(make_repo, tmp_path):
     with pytest.raises(CpbError, match="checksum mismatch"):
         fetch_codeql(spec, tmp_path / "dl", True, "p")
     assert not (tmp_path / "dl/c.tar.gz").exists()
+
+
+def test_mn07_commit_reference_variants(tmp_path):
+    """Review MN-07: http:// links, owner/name case, and short-SHA links."""
+    full = "a" * 40
+    _adv(tmp_path, 2023, "GHSA-h", aliases=["CVE-2023-0101"], urls=["http://github.com/o/r/commit/" + full])
+    _adv(tmp_path, 2023, "GHSA-c", aliases=["CVE-2023-0102"],
+         urls=["https://github.com/O/R/commit/" + full, "https://github.com/o/r/commit/" + full])
+    _adv(tmp_path, 2023, "GHSA-s", aliases=["CVE-2023-0103"],
+         urls=["https://github.com/o/r/commit/" + full, "https://github.com/o/r/commit/bbbbbbb"])
+    _adv(tmp_path, 2023, "GHSA-p", aliases=["CVE-2023-0104"],
+         urls=["https://github.com/o/r/commit/" + full, "https://github.com/o/r/commit/aaaaaaa"])
+    _adv(tmp_path, 2023, "GHSA-o", aliases=["CVE-2023-0105"], urls=["https://github.com/o/r/commit/ccccccc"])
+    rows, counts = ingest_ghsa(tmp_path, ["PyPI"])
+    assert sorted(r["cve_id"] for r in rows) == ["CVE-2023-0101", "CVE-2023-0102", "CVE-2023-0104"]
+    assert counts["multiple_commit_references"] == 1 and counts["short_sha_commit_only"] == 1
+
+
+def test_mn08_api_unavailable_repo_has_its_own_drop_reason(tmp_path):
+    """Review MN-08: a 404 repository was counted as mirror_or_not_github_maintained."""
+    from ci_policy_bench.targets import select
+    meta = {"o/r": meta_from_api("o/r", None, dt.date(2026, 11, 30))}
+    rows = [{"cve_id": "CVE-1", "repo_url": "https://github.com/o/r", "fix_commit": "a" * 40, "cwes": [79],
+             "published": "2023-01-01", "project": "o/r", "ecosystems": ["PyPI"]}]
+    _, counts, _ = select(rows, meta, tmp_path, {"applicable_cwes": [79], "osi_allowlist": {"MIT"}, "seed": 1})
+    assert counts.get("repo_unavailable_api") == 1 and "mirror_or_not_github_maintained" not in counts

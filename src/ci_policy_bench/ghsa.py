@@ -30,17 +30,31 @@ from .cwe import parse_cwes
 from .targets import assert_clean
 from .util import CpbError
 
-_COMMIT = re.compile(r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/"
-                     r"(?:commit|pull/\d+/commits)/([0-9a-f]{40})(?:[/?#].*)?$")
+_COMMIT = re.compile(r"^https?://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/"
+                     r"(?:commit|pull/\d+/commits)/([0-9a-fA-F]{7,40})(?:[/?#].*)?$")
 
 
-def _commits(adv: dict) -> set[tuple[str, str, str]]:
-    out = set()
+def _commits(adv: dict) -> tuple[set[tuple[str, str, str]], int]:
+    """Distinct referenced commits and the number of short-SHA references.
+
+    Review MN-07: http:// links are accepted, owner/name compare
+    case-insensitively (the first spelling is kept), and a short-SHA link
+    that is not a prefix of a full SHA counts as another commit.
+    """
+    full: dict[tuple[str, str, str], tuple[str, str, str]] = {}
+    short: set[tuple[str, str, str]] = set()
     for ref in adv.get("references") or []:
         m = _COMMIT.match(str(ref.get("url", "")))
-        if m:
-            out.add((m.group(1), m.group(2).removesuffix(".git"), m.group(3)))
-    return out
+        if not m:
+            continue
+        owner, name, sha = m.group(1), m.group(2).removesuffix(".git"), m.group(3).lower()
+        k = (owner.lower(), name.lower(), sha)
+        if len(sha) == 40:
+            full.setdefault(k, (owner, name, sha))
+        else:
+            short.add(k)
+    extra = {k for k in short if not any(f[:2] == k[:2] and f[2].startswith(k[2]) for f in full)}
+    return set(full.values()), len(extra)
 
 
 def _published(adv: dict) -> str:
@@ -89,11 +103,11 @@ def ingest_ghsa(root: Path, ecosystems: list[str], years: list[int] | None = Non
         if not cves:
             counts["no_cve_alias"] += 1
             continue
-        commits = _commits(adv)
+        commits, n_short = _commits(adv)
         if not commits:
-            counts["no_commit_reference"] += 1
+            counts["short_sha_commit_only" if n_short else "no_commit_reference"] += 1
             continue
-        if len(commits) > 1:
+        if len(commits) + n_short > 1:
             counts["multiple_commit_references"] += 1
             continue
         owner, name, sha = next(iter(commits))

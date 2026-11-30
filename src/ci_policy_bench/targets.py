@@ -203,6 +203,9 @@ def select(rows: list[dict], repos_meta: dict, repo_root: Path, cfg: dict) -> tu
         if meta is None:
             drop("no_repo_metadata")
             continue
+        if meta.get("unavailable"):
+            drop("repo_unavailable_api")  # GitHub API 404/451 (review MN-08)
+            continue
         cands = normalize_spdx(meta.get("spdx"))
         if not cands or not all(c in osi for c in cands):
             drop("license_not_osi_allowlisted")
