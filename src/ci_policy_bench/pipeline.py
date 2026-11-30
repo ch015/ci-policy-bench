@@ -23,7 +23,7 @@ from .provenance import (born_dates, fixture_leak, load_born_file, semgrep_rule_
                          semgrep_test_file, window_hashes)
 from .sarif import load_sarif, normalize_sarif
 from .scoring.recall import Scorer, build_policies
-from .snapshot import checkout, index_snapshot
+from .snapshot import checkout, index_snapshot, snapshot_root
 from .targets import load_list, seal_holdout, select
 from .tools import make_adapter
 from .tools.base import version_matches
@@ -196,6 +196,8 @@ def stage_tools(cfg: dict) -> Path:
     known_ids = {a.id: a.rule_ids() for a in adapters}
     overrides = {a.id: a.severity_overrides() for a in adapters}
 
+    snaps, snaps_tmp = snapshot_root(work)
+
     def one(t: Target):
         cves_, alerts_, runs_, timing_ = [], [], [], []
         repo = Path(t.repo)
@@ -206,7 +208,7 @@ def stage_tools(cfg: dict) -> Path:
         lw = _l_windows(pre_texts, L)
         leak: dict[str, dict[str, list[str]]] = {}
         for role, sha in (("pre", t.parent), ("post", t.fix)):
-            snap = checkout(repo, sha, work / "snapshots" / t.cve_id / role)
+            snap = checkout(repo, sha, snaps / t.cve_id / role)
             for ad in adapters:
                 ctx = {"cve_id": t.cve_id, "role": role, "sha": sha, "language": t.language,
                        "languages": t.languages}
@@ -241,11 +243,15 @@ def stage_tools(cfg: dict) -> Path:
     cves, alerts, runs, timing = [], [], [], []
     # CVEs are independent; results are sorted below, so the output does not
     # depend on `parallel` (DESIGN §10.4).
-    for c_, a_, r_, t_ in parallel_map(one, sorted(targets, key=lambda x: x.cve_id), int(cfg.get("parallel", 1))):
-        cves += c_
-        alerts += a_
-        runs += r_
-        timing += t_
+    try:
+        for c_, a_, r_, t_ in parallel_map(one, sorted(targets, key=lambda x: x.cve_id), int(cfg.get("parallel", 1))):
+            cves += c_
+            alerts += a_
+            runs += r_
+            timing += t_
+    finally:
+        if snaps_tmp:
+            shutil.rmtree(snaps, ignore_errors=True)
 
     alerts.sort(key=lambda a: (a["cve_id"], a["role"], a["tool"], a["rule"], a["path"], a["start"], a["end"]))
     runs.sort(key=lambda r: (r["cve_id"], r["role"], r["tool"]))

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .functions import Func, functions_for, language_of
-from .util import git, split_lines
+from .util import CpbError, git, split_lines
 
 _TEST_PATH = re.compile(
     r"(^|/)(tests?|__tests__|testing|spec)(/|$)"
@@ -134,3 +134,27 @@ def commit_parents(repo: Path, sha: str) -> list[str]:
 
 def rev_parse(repo: Path, ref: str) -> str:
     return git(repo, "rev-parse", "--verify", ref + "^{commit}").strip()
+
+
+def inside_git_worktree(path: Path) -> bool:
+    p = Path(path).resolve()
+    return any((q / ".git").exists() for q in [p, *p.parents])
+
+
+def snapshot_root(work: Path) -> tuple[Path, bool]:
+    """Where tool snapshots go: `work/snapshots`, unless that is inside a git work tree.
+
+    Semgrep on the host finds the enclosing repository by itself and applies
+    its ignore rules, so a snapshot under this repository's gitignored
+    `work/` was scanned as 0 files, and even with --no-git-ignore it lost 14
+    of 62 files of one target (2026-11-30). In that case a fresh temporary
+    directory outside any repository is used. Returns (root, is_temporary).
+    """
+    import tempfile
+    root = Path(work) / "snapshots"
+    if not inside_git_worktree(Path(work)):
+        return root, False
+    tmp = Path(tempfile.mkdtemp(prefix="cpb-snapshots-"))
+    if inside_git_worktree(tmp):
+        raise CpbError(f"temporary directory {tmp} is inside a git work tree; set TMPDIR elsewhere")
+    return tmp, True

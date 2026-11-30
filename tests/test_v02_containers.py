@@ -126,3 +126,24 @@ def test_no_container_switch_runs_on_host_with_offline_env(tmp_path, fake_semgre
     assert ad.run(snap, tmp_path / "o.sarif", {}).status == "ok"
     monkeypatch.delenv("CPB_NO_CONTAINER")
     assert SemgrepAdapter(cfg, tmp_path).container is not None
+
+
+def test_snapshots_never_land_inside_a_git_work_tree(tmp_path):
+    """Host Semgrep applies the enclosing repository's ignore rules: snapshots
+    under this repo's gitignored work/ were scanned as 0 files (2026-11-30)."""
+    import shutil as _sh
+    from ci_policy_bench.snapshot import inside_git_worktree, snapshot_root
+    from ci_policy_bench.util import git
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    root, tmp = snapshot_root(plain)
+    assert (root, tmp) == (plain / "snapshots", False)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q")
+    (repo / "work").mkdir()
+    root, tmp = snapshot_root(repo / "work")
+    try:
+        assert tmp and not inside_git_worktree(root)
+    finally:
+        _sh.rmtree(root, ignore_errors=True)

@@ -16,7 +16,7 @@ from .model import Alert
 from .runner import ToolSet, content_run_id, manifest, now_utc
 from .scoring.recall import build_policies
 from .scoring.synthetic import load_expected, score
-from .snapshot import checkout, rev_parse
+from .snapshot import checkout, read_blobs, rev_parse, snapshot_root
 from .util import CpbError, read_json, read_jsonl, write_json, write_jsonl
 
 
@@ -38,10 +38,15 @@ def stage_benchmark(cfg: dict) -> Path:
         shutil.rmtree(out)
     out.mkdir(parents=True)
     started = now_utc()
-    snap = checkout(repo, sha, work / "snapshot")
+    snaps, snaps_tmp = snapshot_root(work)
+    snap = checkout(repo, sha, snaps / "benchmark")
     load_expected(require_file(snap / b["expected"]))  # fail before running tools if the CSV is missing
     lang = set(b.get("languages") or [b.get("language", "python")])
-    alerts, runs = tools.run_all(snap, work / "sarif", {"sha": sha}, lang)
+    try:
+        alerts, runs = tools.run_all(snap, work / "sarif", {"sha": sha}, lang)
+    finally:
+        if snaps_tmp:
+            shutil.rmtree(snaps, ignore_errors=True)
     prefix = str(b.get("testcode", "testcode")).rstrip("/") + "/"
     kept = [a for a in alerts if a.path.startswith(prefix)]
     kept.sort(key=lambda a: a.key())
@@ -60,8 +65,16 @@ def score_benchmark(run_dir: Path) -> Path:
     require_file(run_dir / "manifest.json", "the run is incomplete; rerun `cpb benchmark`")
     cfg = read_json(run_dir / "experiment.json")
     b = cfg["benchmark"]
-    snap = Path(cfg["workdir"]) / "snapshot"
-    expected = load_expected(require_file(snap / b["expected"], "rerun `cpb benchmark`"))
+    # the expected-results CSV is read from the pinned commit, not a working copy
+    text = read_blobs(Path(b["repo"]), b["sha"], [b["expected"]]).get(b["expected"])
+    if text is None:
+        raise CpbError(f"{b['expected']} not found at {b['sha']}")
+    tmp = run_dir / ".expected.csv"
+    tmp.write_text(text, encoding="utf-8")
+    try:
+        expected = load_expected(tmp)
+    finally:
+        tmp.unlink()
     alerts = [Alert.from_dict(a) for a in read_jsonl(run_dir / "alerts.jsonl")]
     runs = read_jsonl(run_dir / "runs.jsonl")
     failed = {r["tool"] for r in runs if r["status"] not in ("ok", "na")}

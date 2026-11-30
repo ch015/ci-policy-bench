@@ -27,7 +27,7 @@ from .diffmap import LineMap, diff_commits
 from .functions import language_of
 from .model import Alert
 from .runner import ToolSet, content_run_id, manifest, now_utc, parallel_map
-from .snapshot import checkout, list_files, read_blobs, rev_parse
+from .snapshot import checkout, list_files, read_blobs, rev_parse, snapshot_root
 from .targets import load_list, normalize_spdx
 from .util import CpbError, git, split_lines, stable_int, write_json, write_jsonl
 
@@ -152,12 +152,14 @@ def stage_replay(cfg: dict, meta: dict) -> Path:
     langs = set(cfg.get("select", {}).get("languages", ["python", "javascript", "typescript"]))
     keep = bool(cfg["replay"].get("keep_snapshots", False))
 
+    snaps, snaps_tmp = snapshot_root(work)
+
     def one(p: dict):
         repo = Path(p["repo"])
         res: dict[str, list[Alert]] = {}
         runs: list[dict] = []
         for role in ("base", "head"):
-            d = work / "snapshots" / p["pr"].replace("/", "__") / role
+            d = snaps / p["pr"].replace("/", "__") / role
             snap = checkout(repo, p[role], d)
             al, rr = tools.run_all(snap, d.parent / f"sarif-{role}", {"pr": p["pr"], "role": role, "sha": p[role]}, langs)
             res[role], runs = al, runs + rr
@@ -171,13 +173,17 @@ def stage_replay(cfg: dict, meta: dict) -> Path:
             for a in al:
                 counts[role][a.tool] = counts[role].get(a.tool, 0) + 1
         if not keep:
-            shutil.rmtree(work / "snapshots" / p["pr"].replace("/", "__"), ignore_errors=True)
+            shutil.rmtree(snaps / p["pr"].replace("/", "__"), ignore_errors=True)
         rec = {"pr": p["pr"], "project": p["project"], "base": p["base"], "head": p["head"],
                "changed_target_files": len(changed), "alert_counts": counts}
         return rec, [{"pr": p["pr"], **a.to_dict()} for a in new], runs
 
     workers = int(cfg.get("parallel", 1))
-    results = parallel_map(one, prs, workers)
+    try:
+        results = parallel_map(one, prs, workers)
+    finally:
+        if snaps_tmp:
+            shutil.rmtree(snaps, ignore_errors=True)
     pr_rows = [r for r, _, _ in results]
     new_rows = sorted((a for _, al, _ in results for a in al),
                       key=lambda a: (a["pr"], a["tool"], a["rule"], a["path"], a["start"], a["end"]))
