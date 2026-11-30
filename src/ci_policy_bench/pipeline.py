@@ -27,7 +27,7 @@ from .snapshot import checkout, index_snapshot, snapshot_root
 from .targets import load_list, seal_holdout, select
 from .tools import make_adapter
 from .tools.base import version_matches
-from .runner import cached_run, code_fingerprint, parallel_map
+from .runner import cached_run, code_fingerprint, parallel_map, repo_dirty
 from .util import (CpbError, canonical_json, git, read_json, read_jsonl, sha256_bytes, sha256_file, split_lines,
                    write_json, write_jsonl)
 
@@ -272,7 +272,7 @@ def stage_tools(cfg: dict) -> Path:
 def _manifest(cfg, out: Path, fingerprints: dict, targets, started) -> dict:
     try:
         repo_commit = git(Path("."), "rev-parse", "HEAD").strip()
-        dirty = bool(git(Path("."), "status", "--porcelain").strip())
+        dirty = repo_dirty(Path("."))
     except CpbError:
         repo_commit, dirty = None, None
     lock = Path("uv.lock")

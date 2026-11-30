@@ -118,3 +118,14 @@ def test_mn02_degenerate_intervals_are_shown_as_exact_intervals(tmp_path, monkey
     prs = [{"pr": f"p{i}", "project": f"q{i % 2}"} for i in range(5)]
     r = score_friction(prs, [], [], build_policies([{"id": "p", "tools": ["t"]}], {"t"}), None, B=20, seed=1)["p"]
     assert r["block_rate"]["ci"] == [0.0, 0.0] and r["block_rate"]["cp_ci"][1] > 0.4
+
+
+def test_mn01_dirty_means_modified_tracked_files(make_repo):
+    """Untracked run logs made a clean checkout look unpublishable; a modified
+    tracked file must still count."""
+    from ci_policy_bench.runner import repo_dirty
+    repo, _ = make_repo("d", [{"id": "c0", "date": "2025-01-01T00:00:00Z", "files": {"a.py": "1\n"}}])
+    (repo / "e1.log").write_text("log\n")
+    assert repo_dirty(repo) is False
+    (repo / "a.py").write_text("2\n")
+    assert repo_dirty(repo) is True

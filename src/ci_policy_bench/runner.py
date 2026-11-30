@@ -142,7 +142,7 @@ def content_run_id(cfg: dict, extra: object, fingerprints: dict) -> str:
 def manifest(cfg: dict, run_id: str, fingerprints: dict, started: str, extra: dict) -> dict:
     try:
         repo_commit = git(ROOT, "rev-parse", "HEAD").strip()
-        dirty = bool(git(ROOT, "status", "--porcelain").strip())
+        dirty = repo_dirty(ROOT)
     except CpbError:
         repo_commit, dirty = None, None
     lock = Path("uv.lock")
@@ -172,6 +172,12 @@ def manifest(cfg: dict, run_id: str, fingerprints: dict, started: str, extra: di
 
 def now_utc() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def repo_dirty(path: Path) -> bool:
+    """Tracked files modified. Untracked files (run logs, local data) do not
+    count: new or changed source files are covered by code_sha256 anyway."""
+    return bool(git(path, "status", "--porcelain", "--untracked-files=no").strip())
 
 
 def provenance_line(run_dir: Path) -> str:
