@@ -1,7 +1,7 @@
 # ci-policy-bench 설계 문서 (DESIGN.md)
 
-- 상태: **v0.1 부분 구현**. 설계는 rev2(독립 검토 반영 + 사실 확인 보강 §14.5·§14.6 + 비용 추정 §10.5)이고, v0.1 범위 중 구현된 것과 안 된 것은 §9.4에 적는다. 실제 데이터 실행과 사전 등록은 아직 하지 않았다.
-- 작성일: 2026-11-29 (개정: 2026-11-29 rev1, 같은 날 rev2)
+- 상태: **v0.2**. 실제 공개 CVE 수정 커밋(GHSA)과 고정 버전 Semgrep CE·CodeQL CLI로 E1·E2·E3을 표본 규모로 처음 실행했다(§9.5). 사전 등록, 사람 판정(G1 검증, G3 경고 판정)은 아직 하지 않았다. v0.1 범위의 상태는 §9.4. 설계는 rev2(독립 검토 반영 + 사실 확인 보강 §14.5·§14.6 + 비용 추정 §10.5)에 v0.2 변경(§9.5, §14.7)을 더했다.
+- 작성일: 2026-11-29 (개정: 2026-11-29 rev1, 같은 날 rev2, 2026-11-30 v0.2 구현 반영)
 - 라이선스: MIT (본 저장소의 코드와 문서. 외부 도구, 규칙, 데이터셋, 분석 대상 저장소는 각자의 라이선스와 약관을 따른다. §4 참조)
 
 ## 목차
@@ -98,7 +98,7 @@ CI에 붙이는 보안 정적 분석 규칙(Semgrep/Opengrep 규칙, CodeQL 쿼�
 | CVEfixes | `secureIT-project/CVEfixes` | 코드 MIT, **데이터 CC BY 4.0** | ✅ (LICENSE.txt, README 배지, Zenodo 레코드 license `cc-by-4.0`) | NVD CVE ↔ 수정 커밋, 파일/메서드 단위 변경. **v1.0.8: 2024-07-23까지 공개된 CVE 11,873건, 프로젝트 4,249개, 수정 커밋 12,107개, CWE 272종** ✅(README). 버전 DOI **10.5281/zenodo.13118970**(Zenodo 게시 2024-07-28, `CVEfixes_v1.0.8.zip` 12,708,711,268 B) ✅. 개념 DOI 10.5281/zenodo.4476563(항상 최신으로 연결되므로 고정에 쓰지 않음) ✅. GitHub 릴리스 2024-07-30 ✅ | **v0.1 1차 소스**. 함수 단위 레이블 잡음 선행 보고가 있음(§6.5) |
 | MoreFixes | `JafarAkhondali/Morefixes` | 수정분 MIT(CVEfixes 기반)/Apache-2.0(Prospector 기반), GHSA 데이터 CC BY 4.0, NVD는 공공 서비스. Zenodo 레코드 license `cc-by-4.0` | ✅ (LICENSE.txt, Zenodo API) | CVEfixes 확장. 버전 DOI **10.5281/zenodo.20776007**(2026-06-20, `dump-2026-06-20.sql.gz` 3,472,298,400 B, `patch-files2026-06-20.zip` 3,000,621,180 B), 개념 DOI 10.5281/zenodo.11199119 ✅. 논문 DOI 10.1145/3663533.3664036, PROMISE 2024 ✅ | v0.2 규모 확대. **시간 홀드아웃 봉인 소스**(§6.1-6) |
 | SAP Project KB | `SAP/project-kb` | Apache-2.0(`vulnerability-data/**` 등) + **CC0-1.0**(`**/**.yaml` 등). REUSE.toml에 두 지정이 `precedence = "aggregate"`로 함께 있다 | ✅ (REUSE.toml) | 오픈소스 취약점 ↔ 수정 커밋(주로 Java) ⚠️ 수동 검증 범위 미확인. `vulnerability-data/` 아래 YAML 파일은 두 경로 패턴에 모두 걸린다. 둘 다 허용적 라이선스라 사용에는 지장이 없으나, 데이터 카드에는 두 라이선스를 모두 적는다 ⚖️ | v0.3 Java 고품질 하위 집합 |
-| GitHub Advisory Database | `github/advisory-database` | CC BY 4.0 | ✅ | OSV 형식 권고문. `references`에 수정 커밋 URL이 있는 경우가 있음 | CWE, 심각도, 패키지 교차 확인 |
+| GitHub Advisory Database | `github/advisory-database` | CC BY 4.0 | ✅ (고정 커밋 `322bd466`의 `LICENSE.md`가 CC BY 4.0 원문, 2026-11-30) | OSV 형식 권고문. `references`에 수정 커밋 URL이 있는 경우가 있음. 수정 커밋도 `WEB` 유형으로 적힌다 ✅(2023년 권고 3,376건의 참조 유형은 `WEB`·`ADVISORY`·`PACKAGE`뿐) | CWE, 심각도, 패키지 교차 확인. **v0.2 실제 실행의 1차 소스**(CVEfixes 대체, §9.5) |
 | OSV 스키마/서비스 | `ossf/osv-schema`, `google/osv.dev` | Apache-2.0(코드/스키마) | ✅ | 권고문 형식과 조회 API. **데이터 라이선스는 출처별로 다르다** ✅(`google/osv.dev` `docs/data.md`): GitHub·PyPA·Go·PSF 등은 CC BY 4.0, RustSec·GSD 등은 CC0 1.0, Ubuntu는 **CC BY-SA 4.0**. 이 프로젝트는 GHSA·PyPA(CC BY 4.0)만 쓰고, 동일조건(SA) 출처는 쓰지 않는다 | 메타데이터 정규화 |
 | Big-Vul (MSR 2020) | `ZeoVan/MSR_20_Code_vulnerability_CSV_Dataset` | MIT(저장소) | ✅ (저장소), 데이터 조건 ⚠️ | C/C++. 함수 레이블 정확도 보고: Chen et al.(DiverseVul, RAID 2023) 수치 재인용 25.0%(PrimeVul Table I) ✅, Croft et al.(ICSE 2023) 표본 정확도 0.543(n=70) ✅ | **사용 안 함. 사유는 C/C++ 비범위 하나뿐이다**(잡음은 CVEfixes에도 비슷하게 보고되었으므로 제외 사유로 쓰지 않는다) |
 | ReposVul | `Eshe0922/ReposVul` | **라이선스 미표시**(GitHub API `null`) | ✅ (라이선스 없음 확인) | 저장소 단위 데이터셋(ICSE 2024 Challenge Track 🔎) | **복사 금지**, 링크만 |
@@ -615,12 +615,47 @@ ci-policy-bench/
 | 도구 스냅샷 | 구현 | `git archive` 대신 트리의 blob을 직접 쓴다. 대상 저장소의 `.gitattributes`(`export-ignore`, `export-subst`)가 도구 입력을 바꾸지 못한다. 심볼릭 링크와 하위 모듈은 건너뛴다(M-02) |
 | 도구 어댑터 | 부분 | grep(B2, 실제 실행), recorded(SARIF 재생), semgrep, codeql, bandit. 실행 전에 이전 SARIF와 CodeQL DB를 지운다(M-03). Semgrep은 언어 디렉터리별 `--config`, `--metrics off`, `--disable-version-check`, `--no-rewrite-rule-ids`로 실행한다(M-11, m-09, M-06). **semgrep 어댑터는 가짜 스크립트로, codeql·bandit은 명령 구성만 테스트했다. 실제 도구로는 실행 검증하지 않았다.** "CE에서 실행된 규칙만 집계"(§8.1)는 미구현. Opengrep·gosec 어댑터는 v0.2·v0.4 |
 | 버전·규칙 고정(§10.2) | 부분 | 도구 버전은 **실행 전**에 정확 비교한다(부분 문자열 아님). 불일치하면 아무것도 쓰지 않고 멈춘다(M-04). Semgrep 규칙 checkout은 `rules_sha`와 HEAD·dirty 여부를 대조한다. CodeQL 스위트는 `pack@version:path`로 쿼리 팩 버전을 반드시 적어야 한다(M-05). `tools.lock.yaml`과 실험 설정의 자동 대조는 아직 없고, 매니페스트에 그 sha256을 기록한다 |
-| 컨테이너, 네트워크 차단 실행(§10.3) | 미구현 | **설계와 다름**: v0.1은 호스트에서 도구를 실행한다 |
-| 실행 캐시, 도구 비결정성 3회 측정(§10.4) | 미구현 | |
+| 컨테이너, 네트워크 차단 실행(§10.3) | v0.2에서 구현 | §9.5 |
+| 실행 캐시, 도구 비결정성 3회 측정(§10.4) | 캐시는 v0.2에서 구현, 비결정성 측정은 미구현 | §9.5 |
 | 실행 매니페스트, 결정론 | 구현 | `scores.json`·`report.md`는 같은 입력에서 바이트 단위로 같다(테스트와 CI). run_id는 설정, 대상, 코드 버전에 더해 **도구 내용 지문**(패턴·기록 SARIF 해시, 엔진 버전, 규칙 checkout HEAD, 날짜 파일 해시)을 해시한다(M-05). 매니페스트는 마지막에 쓰고, 채점은 매니페스트와 고정 버전을 다시 확인한다(M-04). 선택(select)은 입력 해시가 같을 때만 재사용한다(m-04). 보고서는 run 디렉터리에 복사한 `select.json`을 읽는다(m-03) |
 | 표 형식 | 다름 | **설계와 다름**: Parquet/DuckDB 대신 JSON/JSONL. 런타임 의존성은 PyYAML 하나 |
 | 데이터셋 내려받기, 저장소 클론 | 구현 | 체크섬(sha256/md5) 확인 후에만 파일을 둔다. 테스트는 `file://`과 로컬 저장소로만 한다 |
 | 사전 등록, G1 사람 검증 200건, test 세트 실제 실행 | 미실행 | v0.1 DoD는 아직 충족하지 않았다 |
+
+### 9.5 v0.2 구현 현황 (2026-11-30)
+
+"구현"은 **실제 데이터와 실제 도구로 끝까지 한 번 실행해 결과를 얻은 것**만 뜻한다. 실행 환경: macOS arm64(12코어 호스트), Rancher Desktop의 moby VM(6 CPU, 12 GB, 다른 작업과 공유), 도구는 모두 `--network none` 컨테이너. 결과 수치는 README "v0.2 첫 실제 결과"에 있다.
+
+| 항목 | 상태 | 비고 |
+|---|---|---|
+| 실제 CVE 수정 커밋 데이터 | 구현(표본) | **설계와 다름**: 1차 소스를 CVEfixes에서 **GitHub Advisory Database**(CC BY 4.0, 커밋 `322bd466` 고정)로 바꿨다. CVEfixes zip(12.7 GB)이 Zenodo에서 약 0.3 MB/s로 내려와 약 12시간이 걸리기 때문이다(2026-11-30 측정). GHSA는 수정 커밋을 `FIX`가 아니라 `WEB` 참조로 적으므로 "권고문이 가리키는 GitHub 커밋이 정확히 하나면 그것이 수정 커밋"이라는 휴리스틱을 쓴다. 이는 §6.5의 레이블 잡음에 해당하고, G1 사람 검증으로 재야 한다(미실행). 2022~2025년 검토된 권고 19,505건 → PyPI·npm, CVE 별칭, 커밋 참조 1개 조건을 통과한 2,531행 → SAST 적용 CWE 838건 → 생태계별 40건 표본(시드 20261130, 프로젝트당 1건) → GitHub API 메타데이터와 V⁻ 필터 후 29건 → 30분 상한을 위해 시드 고정 부분 표본 14건 |
+| 저장소 메타데이터 자동 수집(§4.4) | 구현 | `cpb meta repos`(GitHub REST `GET /repos`). **설계와 다름**: "최근 2년 PR·이슈 활동"을 `pushed_at` 2년 이내로 대신하고, README 첫머리 미러 표기 검사는 하지 않는다 |
+| 크기 상한(§10.5) | 구현 | **설계와 다름**: v0.2 표본은 GitHub `size` 300 MB(설계 2 GB) 초과 저장소를 뺐다(14건). 실행 시간 때문이다 |
+| Semgrep CE 실제 실행 | 구현 | 엔진 1.187.0(공식 이미지, digest 고정) + 규칙 2024-12 스냅샷 `0f5a85ce`(§4.5-2(c), 공개 가능한 규칙 세트). 언어 디렉터리 `--config`는 오류 없이 읽혔다(python 374 규칙). 컨테이너에서는 `SEMGREP_ENABLE_VERSION_CHECK=0`이 없으면 `--version`이 약 2분 멈췄다 |
+| CodeQL 실제 실행 | 구현 | 번들 2.27.6(linux-arm64, sha256 확인)을 읽기 전용으로 마운트. Python은 Python 이미지, JS/TS는 **Node.js 이미지**(TypeScript 추출기가 `node`를 요구)에서 실행. `--no-download`로 팩을 번들에서만 읽는다: **번들만으로 오프라인 동작 확인**(m-11 해소). default와 security-extended가 커밋당 DB 하나를 공유한다 |
+| 컨테이너·네트워크 차단(§10.3) | 구현 | `--network none --read-only`, 호출자 uid, tmpfs HOME. 이미지는 digest 고정. CodeQL CLI는 이미지에 넣지 않는다 |
+| 실행 캐시(§10.4) | 구현 | 도구 지문 전체 + 커밋 SHA 키. 30분 상한에 걸린 실행을 이어 가는 데 썼다 |
+| E1 Recall_fix·RAR·Recall_fix^pre | 구현(표본) | CVE 14건(Python 6, JS/TS 8), 스냅샷 28개, 도구 실패 0. **설계와 다름**: 호스트 실행(`CPB_NO_CONTAINER=1`). 공유 컨테이너 VM에서 14건이 30분 상한을 넘었고(약 8건 처리), 이어서 데몬이 약 25분 응답하지 않았다. 첫 호스트 실행은 스냅샷이 이 저장소의 gitignore된 `work/` 아래에 있어 Semgrep이 0개 파일을 스캔했다. 이를 고쳐 스냅샷을 git 작업 트리 밖에 두고 다시 실행했다(§9.5 아래 "발견한 문제"). `report_split: all`(dev 조정 없음). H2·H4는 판정 전 조건으로 결론 없음 |
+| E2 OWASP Benchmark Python Youden J | 구현 | 1,230 테스트 케이스, 14 범주, 정책 7개. **BenchmarkUtils와의 교차 검증은 하지 않았다**(§6.2 요구, 미실행). BenchmarkUtils 리더별 CWE 재매핑은 옮기지 않았다 |
+| E3 PR 재생 마찰 | 구현(파일럿) | 저장소 4개, PR 20개(스냅샷 40개), 도구 실패 0. 호스트 실행. 첫 실행에서 대상 언어가 없는 스냅샷에도 CodeQL을 돌려 15개 PR이 실패로 빠졌고, 캐시 적중 시 절대 경로가 어긋나 모든 head 경고가 신규로 세어졌다. 둘 다 고친 뒤 다시 실행했다(§9.5 아래 표). FBR·FB/100·Block Precision은 판정 레이블이 없어 **계산하지 않았다**. CI Overhead는 가장 넓은 구성의 시간(상한)이며 E3t(정책별 실제 구성 측정)는 미실행. 억제 주석 밀도(E5)는 재생 저장소 4개의 고정 head에서 집계 |
+| 맹검 판정 도구(§6.3) | 도구만 | `cpb triage sample/import/agree`, `docs/triage-guide.md`. **판정은 0건**. κ·PABAK·AC1 계산 코드는 단위 테스트로만 확인 |
+| G1 사람 검증 | 양식만 | `labels/g1-verification.jsonl` 형식만 정했다. 도구 결과를 본 뒤라 v0.2 표본에는 맹검 조건이 깨졌다 |
+| H1(OWASP-실제 상관) | 미실행 | 셀 12개 이상 필요(§2.2). E1 표본이 작아 CWE별 Recall_fix 셀을 채우지 못한다 |
+| Opengrep, Bandit 실제 실행, MoreFixes | 미실행 | 시간 우선순위. Bandit 어댑터 코드는 있으나 실제 실행하지 않았다 |
+| LLM | 해당 없음 | 이 프로젝트는 LLM을 쓰지 않는다(§3.2). 실제 모델 결과 없음 |
+
+**v0.2 실행 중 발견한 문제와 조치**(재발 방지 테스트 포함)
+
+| 문제 | 증상 | 조치 |
+|---|---|---|
+| 컨테이너 SARIF 경로 | Semgrep이 `/src/app.py` 같은 게스트 경로를 써서 OWASP에서 Semgrep 경고가 0건으로 정규화됨 | 어댑터가 SARIF 기준 경로(`/src`)를 알려 준다 |
+| Semgrep 버전 확인 대기 | `--network none`에서 `semgrep --version`이 약 2분 멈춤 | `SEMGREP_ENABLE_VERSION_CHECK=0`, `SEMGREP_SEND_METRICS=off`(호스트에서도) |
+| CodeQL JS/TS 추출 실패 | Python 이미지에서 "Could not start Node.js" | JS/TS는 Node.js 이미지(digest 고정) |
+| 규칙 생성일 계산 300 s | 규칙 파일 1,918개마다 `git log --follow`, 같은 checkout을 도구마다 반복 | checkout당 한 번, 스레드 8개(17 s). `--follow` 없는 단일 이력 순회는 143개 규칙의 날짜가 달라 쓰지 않음 |
+| 호스트 Semgrep 0개 파일 | 스냅샷이 이 저장소의 gitignore된 `work/` 아래 → Semgrep이 바깥 저장소의 무시 규칙 적용. `--no-git-ignore`로도 62개 중 14개 파일이 빠짐 | git 작업 트리 안이면 스냅샷을 바깥 임시 디렉터리에 둔다. 잘못된 캐시는 손으로 지웠다 |
+| 대상 언어 없는 스냅샷의 CodeQL | PR 재생에서 JS CodeQL이 Python 저장소에서 "실패" → PR 15/20 제외 | 스냅샷에 있는 언어의 도구만 실행, 나머지는 `na` |
+| 캐시의 절대 경로 | 호스트 도구는 임시 스냅샷 경로를 절대 경로로 쓴다 → 캐시 적중 시 base·head 경로가 달라 PR당 신규 경고 6 → 130 | 캐시가 스냅샷 루트를 저장하고 적중 시 현재 루트로 바꾼다. 루트가 없는 항목은 지웠다 |
+| 공유 VM 경합·데몬 정지 | 다른 작업(kind 클러스터, 다른 세션의 CodeQL)과 VM 공유, `/_ping` 무응답 약 25분 | 실행 캐시, 호스트 대체 경로. 다른 세션의 컨테이너와 VM은 건드리지 않았다 |
 
 ## 10. 언어, 의존성과 재현성
 
@@ -664,6 +699,7 @@ ci-policy-bench/
 - 도구는 컨테이너 안에서 **네트워크를 끄고** 실행한다. 규칙과 쿼리 팩은 미리 내려받아 마운트한다. 도구가 원격으로 지표를 보내거나 규칙을 받는 일을 막고, 오프라인 재현성을 보장하기 위해서다.
 - 대상 저장소 코드는 신뢰하지 않는 입력으로 다룬다. v0.1~v0.2는 빌드가 필요 없는 언어만 쓴다. v0.3 Java에서 CodeQL이 빌드를 요구하면 빌드 스크립트가 실행되므로 별도 샌드박스(네트워크 차단, 읽기 전용 루트, 자원 제한)를 쓴다. CodeQL의 빌드 없는 추출 모드(`build-mode none`)는 Java를 지원한다 ✅(§14.1). 다만 `autobuild`와 추출 결과가 다를 수 있어 §8.1처럼 민감도 축으로 비교한다.
 - **CodeQL 쿼리 팩은 오프라인에서 쓸 수 있게 미리 고정한다**: `github/codeql-action` 릴리스 `codeql-bundle-v2.27.6`에 플랫폼별 번들(`codeql-bundle-osx64.tar.gz` 등)과 체크섬 파일이 있다 ✅. 태그 `codeql-cli/v2.27.6`의 쿼리 팩 버전은 `codeql/python-queries` 1.9.2, `codeql/javascript-queries` 2.5.2다 ✅. 실험 설정은 `pack@version:path` 형식(공식 문서의 query specifier `scope/name@range:path` ✅)으로 이 버전을 적는다. 번들 안에 이 팩이 들어 있어 네트워크 없이 `database analyze`가 되는지는 첫 실제 실행에서 확인한다 ⚠️(구현 검토 m-11).
+- **v0.2 구현**(§9.5): `docker run --rm --network none --read-only`, 호출자 uid, tmpfs `/tmp`(HOME), 스냅샷과 규칙·번들은 읽기 전용, 출력 디렉터리만 쓰기. 이미지는 digest로 고정한다(Semgrep 공식 이미지, Python·Node.js 기본 이미지). 런타임은 Docker 호환(`CPB_DOCKER`, `CPB_DOCKER_HOST`). 대상 저장소의 빌드는 하지 않는다(Python, JS/TS `build-mode none`). 컨테이너를 쓸 수 없을 때를 위한 호스트 대체 경로(`CPB_NO_CONTAINER=1`)는 네트워크 격리가 없으므로, 어떤 실행이 호스트였는지 매니페스트의 도구 지문으로 구분한다.
 - **CodeQL CLI는 공개 이미지에 넣지 않는다**(약관상 재배포 금지 ✅). `fetch-codeql.sh`는 버전과 체크섬을 고정하고, 사용자가 약관을 읽고 동의했음을 명시적으로 확인한 뒤 내려받는다.
 
 ### 10.4 실행 매니페스트와 결정론
@@ -804,6 +840,8 @@ ci-policy-bench/
 - **DoD**: `cpb run experiments/v0.1-recall.yaml` 한 번(내부적으로 select → run → score → report를 차례로 실행)으로 정책별 Recall_loc/Recall_fix/RAR/Recall_fix^pre 표(CI와 우연 수준 포함)가 나온다. 같은 커밋에서 다시 실행하면 같은 수치가 나온다. H2와 H4(탐지)의 판정 결과가 전체 집합과 검증 하위 집합에서 각각 나온다.
 
 ### v0.2: 오탐과 합성 벤치마크
+
+> **진행 상태(2026-11-30)**: 계획을 앞당겨 실제 데이터·실제 도구로 E1(GHSA 표본 14건), E2(OWASP Python), E3(PR 재생 파일럿)을 실행했다. 판정 도구는 있으나 판정은 0건이라 P̂·eFPR·FBR은 없고, BenchmarkUtils 교차 검증, H1, MoreFixes, Opengrep은 하지 않았다. 따라서 아래 DoD는 충족하지 않았다. 항목별 상태는 §9.5.
 - OWASP Benchmark Python/Java 채점(G2), BenchmarkUtils와 교차 검증. **H1(Python) 검정**.
 - MoreFixes로 규모 확대, Opengrep 엔진 어댑터(2024-12 스냅샷 규칙).
 - 판정 가이드(`docs/triage-guide.md`), 맹검 판정 도구, 경고 풀 층화 표본 판정, 2인 독립 판정 표본(≥ 20%) 확보 시도.
@@ -929,11 +967,11 @@ ci-policy-bench/
 | Juliet Java판(SARD #109) 라이선스 | ⚠️ | SARD 페이지가 자바스크립트로 그려져 자동 조회에서 본문이 나오지 않았고, 이전 조회에서는 라이선스 문구가 없었다 | v0.3(Java 추가) 착수 전. 확인 전에는 쓰지 않는다 |
 | CodeQL 스위트 사후 필터 동등성 | ⚠️ | 실제 CodeQL 실행이 필요한 실험 항목이다 | v0.1 실제 도구 실행 첫 주(표본 50 스냅샷) |
 | CodeQL diff-informed analysis를 Action 밖에서 재현하는 절차 | ⚠️ | 기능 존재와 PR 한정 조건은 확인했지만(§8.1) 공식 CLI 절차 문서를 찾지 못했다 | v0.3 E3t 설계 시 |
-| CodeQL SARIF에서 `@problem.severity`가 실리는 속성 키, 규칙 메타데이터가 `tool.driver`와 `tool.extensions` 중 어디에 실리는지(코드는 둘 다 처리) | ⚠️ | 메타데이터 이름은 확인. SARIF 직렬화 위치는 실제 출력으로 확인해야 한다 | v0.1 첫 CodeQL SARIF |
-| Semgrep `nosemgrep`로 억제된 결과가 SARIF에 남는가 | ⚠️ | CLI가 기본으로 `nosem`을 켠다는 것은 확인했다(`Scan_CLI.ml`의 `--enable-nosem`/`--disable-nosem`, 기본 켬 ✅). 억제 결과의 SARIF 표현은 실제 출력으로 확인해야 한다 | v0.1 첫 Semgrep SARIF |
-| semgrep-rules 안 Pro 엔진 전용 규칙의 비율 | ⚠️ | 측정 항목이다 | v0.0 파일럿 실행 로그 |
-| CodeQL 번들만으로 고정 팩 버전을 오프라인에서 쓸 수 있는가 | ⚠️ | 자산 이름과 팩 버전은 확인. 내용은 실행해야 안다 | v0.1 첫 CodeQL 실행 |
-| semgrep-rules 언어 디렉터리를 `--config`로 줄 때 비규칙 YAML로 오류가 나는가 | ⚠️ | 실행 항목 | v0.1 첫 Semgrep 실행 |
+| CodeQL SARIF에서 `@problem.severity`가 실리는 속성 키, 규칙 메타데이터가 `tool.driver`와 `tool.extensions` 중 어디에 실리는지(코드는 둘 다 처리) | ✅ 해소(2026-11-30) | 2.27.6 실제 SARIF: 규칙은 `tool.driver.rules`에 결과가 있는 규칙만 실리고(`extensions`의 `rules`는 비어 있음), 속성 키는 `problem.severity`, `security-severity`, `precision`, `tags`(`external/cwe/cwe-094` 형식) | — |
+| Semgrep `nosemgrep`로 억제된 결과가 SARIF에 남는가 | ⚠️ | CLI가 기본으로 `nosem`을 켠다는 것은 확인했다(`Scan_CLI.ml`의 `--enable-nosem`/`--disable-nosem`, 기본 켬 ✅). 억제 결과의 SARIF 표현은 실제 출력으로 확인해야 한다. v0.2 실행의 Semgrep 결과 7,558건에는 `suppressions`가 없었지만, 대상 코드에 `nosem` 주석도 없어서 확인이 되지 않았다(2026-11-30) | 억제 주석이 있는 대상으로 v0.3 |
+| semgrep-rules 안 Pro 엔진 전용 규칙의 비율 | ⚠️ 부분(2026-11-30) | CE 실행 로그에 경고·오류가 없어 로그로는 식별되지 않았다. 대신 `interfile: true`를 선언한 규칙 파일 수를 셌다: 스냅샷 기준 python 1, javascript 15, typescript 0(CE는 파일 단위로만 실행). 규칙 단위 비율은 미측정 | v0.3 |
+| CodeQL 번들만으로 고정 팩 버전을 오프라인에서 쓸 수 있는가 | ✅ 해소(2026-11-30) | `--network none` 컨테이너에서 `database analyze --no-download`가 `pack@version:path` 스위트로 성공(Python·JS/TS) | — |
+| semgrep-rules 언어 디렉터리를 `--config`로 줄 때 비규칙 YAML로 오류가 나는가 | ✅ 해소(2026-11-30) | 스냅샷 `0f5a85ce`의 `python`, `javascript`, `typescript` 디렉터리를 1.187.0이 오류 없이 읽음(실행 알림 0건) | — |
 | 2024-12 스냅샷과 Semgrep v1.100.0·CodeQL v2.20.0의 실제 호환 | ⚠️ | 릴리스 날짜는 확인(§4.3). 오류 없이 읽는지는 실행해야 안다 | v0.0 파일럿 |
 | CVEfixes/MoreFixes **덤프** 스키마가 수집 코드와 같은가 | ⚠️ | 수집 코드의 컬럼은 확인(§4.5-5). 덤프(12.7 GB / 3.5 GB)는 아직 내려받지 않았다 | v0.0 ingest |
 | Semgrep 규칙 결과 공개가 "내부 사업 목적"에 해당하는가 | ⚖️ | 법적 해석 | v0.0 Semgrep 문의 회신 |
@@ -981,6 +1019,23 @@ ci-policy-bench/
 | CWE 이용 약관 원문 | 저작권 표기 "Copyright © 2006–2026, The MITRE Corporation."와 라이선스 문단 | cwe.mitre.org/about/termsofuse.html | ✅ |
 
 PDF 텍스트 추출은 작업용 임시 환경에서 `pypdf`로 했다. 이 저장소의 의존성은 아니다.
+
+### 14.7 v0.2 실행 확인 기록 (2026-11-30)
+
+실제 실행이나 고정 커밋의 원문으로 확인한 것이다.
+
+| 항목 | 결과 | 방법 |
+|---|---|---|
+| GHSA 데이터 라이선스 | ✅ CC BY 4.0 | 고정 커밋 `322bd4662613dad4cbccd2c18253723f32847d5d`의 `LICENSE.md` 원문(Attribution 4.0 International) |
+| GHSA 수정 커밋 표기 | ✅ `WEB` 참조 | 2023년 검토 권고 3,376건의 참조 유형이 `WEB` 11,921, `ADVISORY` 3,244, `PACKAGE` 2,979뿐(`FIX` 없음) |
+| CVEfixes 내려받기 속도 | ✅ 약 0.3 MB/s | Zenodo 파일 URL을 20초 내려받아 6,039,072 B(301,846 B/s). 12.7 GB면 약 12시간 |
+| Semgrep 1.187.0 이미지 | ✅ arm64 포함 | `semgrep/semgrep:1.187.0` 매니페스트 목록(amd64, arm64), digest `sha256:0c8dfa7a…` |
+| CodeQL 2.27.6 번들 | ✅ | `codeql-bundle-linux-arm64.tar.gz` sha256 `b582b902…`, `osx64` `991a83be…`가 릴리스의 `.checksum.txt`와 일치. 번들 안 팩 `codeql/python-queries` 1.9.2, `codeql/javascript-queries` 2.5.2 |
+| CodeQL TypeScript 추출의 Node.js 요구 | ✅ | Python 이미지에서 "Could not start Node.js. It is required for TypeScript extraction." |
+| CodeQL은 대상 언어가 없는 트리에서 실패 | ✅ | "CodeQL detected code written in Python and GitHub Actions, but not any written in JavaScript/TypeScript" |
+| Semgrep의 바깥 저장소 무시 규칙 적용 | ✅ | 같은 스냅샷이 git 밖에서 62개 파일·103건, 이 저장소의 gitignore된 `work/` 안에서 0개 파일, `--no-git-ignore`로 48개 파일·21건. `--project-root`는 `--experimental` 필요(1.187.0 도움말) |
+| semgrep-rules 스냅샷 규칙 생성일 | ✅ 1,918개 규칙 | `--follow` 결과와 단일 이력 순회(`-M`)가 143개에서 다름 |
+| BenchmarkPython 정답 CSV | ✅ | 1,230행, 범주 14개(cmdi 20, codeinj 53, deserialization 54, hash 151, ldapi 29, pathtraver 168, redirect 34, securecookie 39, sqli 16, trustbound 37, weakrand 326, xpathi 186, xss 89, xxe 28) |
 
 ## 15. 열린 질문
 

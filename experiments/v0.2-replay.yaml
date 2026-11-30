@@ -19,12 +19,12 @@ results_dir: results
 # Run cache (DESIGN §10.4): SARIF of successful runs, keyed by the tool's full
 # fingerprint and the commit. A run stopped at the 30-minute cap resumes here.
 tool_cache: work/v0.2-cache
-parallel: 2
+parallel: 3
 
 replay:
   since: "2025-01-01"
   until: "2025-06-30"
-  max_prs: 10
+  max_prs: 5
   repos:
     - {project: gitpython-developers/GitPython, head: 9989a18151b773c656416fa6bc301eb5f57210e8, mode: merges}
     - {project: DataDog/guarddog, head: 4fa69840bf809184ae2190f90802d9c342170372, mode: merges}

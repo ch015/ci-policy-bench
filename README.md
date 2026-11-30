@@ -1,6 +1,6 @@
 # ci-policy-bench
 
-> **상태: v0.1 부분 구현.** 파이프라인과 오프라인 합성 샘플은 동작합니다. 실제 CVE 데이터와 실제 도구로는 아직 실행하지 않았고, 따라서 **연구 결과는 아직 없습니다**. 설계 전체는 [DESIGN.md](DESIGN.md), 구현 현황은 [DESIGN.md §9.4](DESIGN.md#94-v01-구현-현황-2026-11-29)를 참조하세요.
+> **상태: v0.2.** 실제 공개 CVE 수정 커밋(GitHub Advisory Database)과 고정 버전 Semgrep CE·CodeQL CLI로 세 실험(E1 탐지, E2 OWASP Benchmark, E3 PR 재생)을 **처음으로 끝까지 실행했습니다.** 다만 표본이 작고(E1은 CVE 14건), 사전 등록과 사람 판정은 아직 없어 **가설을 판정할 수 있는 결과는 아닙니다.** 판정이 필요한 지표(FBR, 정밀도)는 계산하지 않았습니다. 설계는 [DESIGN.md](DESIGN.md), 구현 현황은 [DESIGN.md §9.5](DESIGN.md#95-v02-구현-현황-2026-11-30)(v0.2)와 [§9.4](DESIGN.md#94-v01-구현-현황-2026-11-29)(v0.1)를 참조하세요.
 
 CI에 붙이는 보안 정적 분석 정책(어떤 규칙 세트를, 어떤 심각도부터, 어떤 범위로 PR 게이트에 걸 것인가)의 **탐지율, 오탐률, 개발자 마찰**을 공개 저장소와 CVE 수정 커밋으로 측정하는 재현 가능한 실증 연구 벤치마크입니다.
 
@@ -57,46 +57,133 @@ uv run cpb run examples/sample/experiment.yaml # 합성 샘플: select → tools
 
 **샘플은 합성입니다.** 저장소, `SYN-` 식별자, 두 도구(`syn-pattern`, `syn-flow`)의 SARIF는 모두 이 프로젝트가 만든 가짜이고, 실제 도구나 프로젝트에 대해 아무것도 말하지 않습니다. grep 기준선(B2)만 샘플 코드에 실제로 실행됩니다. 샘플에는 잔존 경고, 파일 이름 변경, 순수 삽입 수정, 시간 홀드아웃, 미러, 비OSI 라이선스, SAST 비적용 CWE, 규칙 테스트 누수 같은 경계 사례를 일부러 넣었습니다. 샘플은 CVE 7건, 프로젝트 3개라 가설 판정은 판정 전 조건(분모 30, 군집 10 이상)에 걸려 모두 `inconclusive`입니다.
 
-## v0.1에서 되는 것과 안 되는 것
+## v0.2 첫 실제 결과 (2026-11-30, 표본)
 
-| 된다 | 아직 안 된다 |
-|---|---|
-| diff hunk 줄 대응으로 잔존 판정, Recall_loc / Recall_fix / RAR / Pers (골든 테스트 G-1~G-8) | 실제 CVEfixes 데이터, 실제 Semgrep·CodeQL·Bandit로 실행한 결과 |
-| 치환 기준선(우연 수준), 프로젝트 클러스터 부트스트랩 CI, Bonferroni, McNemar·Clopper-Pearson(보조) | 사전 등록, G1 사람 검증(언어별 200건), 따라서 v0.1 DoD |
-| Recall_fix^pre(규칙 생성일, 미상이면 "측정 불가"와 하한·상한), 픽스처 누수 표시(Semgrep형 규칙 저장소) | CodeQL 쿼리의 생성일과 테스트 누수 검사 |
-| H2, H4(탐지) 판정 출력(작은 표본·경계 구간은 `inconclusive`) | H4의 언어별 계산(지금은 전체), H1·H3(v0.2 이후) |
-| SARIF 정규화: Semgrep(규칙 YAML 심각도), CodeQL, Bandit, gosec, 일반 | SARIF JSON 스키마 검증 |
-| 필터·프로젝트 단위 분할, OSI 허용 라이선스 20종의 V⁻ 문구 확인, CVEfixes 허용 컬럼 ingest(합성 DB로 테스트) | 저장소 메타데이터(SPDX, 미러) 자동 수집. 지금은 손으로 쓴 파일을 씀 |
-| 시간 홀드아웃 봉인 **메커니즘**(입력 데이터셋 안에서 공개일로 분리, 솔트 해시) | 봉인 대상 소스(MoreFixes·GHSA) 읽기. CVEfixes v1.0.8만 쓰면 봉인 대상은 0건 |
-| Python 함수 경계(`ast`) | JS/TS 함수 경계(func 기준이 line 기준으로 대체됨), tree-sitter |
-| Semgrep·CodeQL·Bandit 어댑터 코드, 실행 전 버전 정확 비교, Semgrep 규칙 checkout SHA 대조, CodeQL 쿼리 팩 버전 고정 | 그 어댑터의 실제 실행 검증(Semgrep은 가짜 스크립트로, 나머지는 명령 구성만 테스트), Opengrep·gosec 어댑터 |
-| 체크섬 확인 후 데이터셋 내려받기, 저장소 클론, 도구 내용까지 해시한 run_id | 컨테이너·네트워크 차단 실행, 실행 캐시, 도구 비결정성 측정 |
-| — | 오탐(RQ2), 마찰(RQ3), 정책 경계(RQ4), 합성-실제 일치(RQ5) |
+**읽는 법**: 아래 수치는 실제 데이터와 실제 도구로 얻었지만, 방법이 끝까지 돈다는 것을 보여 주는 첫 표본 결과입니다. 표본이 작아 구간이 넓고, 사전 등록 전이며, 정답(G1)과 경고(G3)의 사람 검증이 없습니다. 도구나 정책의 우열에 대한 결론으로 쓰지 마세요. Semgrep 수치는 모두 **2024-12-13에 동결된 규칙 스냅샷**(`0f5a85ce`, LGPL-2.1 + Commons Clause)에 대한 것이고 현행 규칙과 다릅니다(DESIGN §4.5-2).
 
-## 실제 데이터로 실행하려면 (검증 전)
+**도구**: Semgrep CE 1.187.0, CodeQL CLI 2.27.6(번들, `python-queries` 1.9.2, `javascript-queries` 2.5.2), grep 기준선(B2). E2는 `--network none` 컨테이너에서, E1·E3은 같은 고정 버전을 호스트에서 실행했습니다(`CPB_NO_CONTAINER=1`). 컨테이너 VM이 다른 작업과 공유되어 30분 상한을 넘었고, 한때 데몬이 응답하지 않았기 때문입니다(DESIGN §9.5).
 
-`experiments/v0.1-recall.yaml` 머리말에 순서가 있습니다. 요약하면 다음과 같습니다. 이 경로는 아직 끝까지 실행해 보지 않았습니다.
+### E2: OWASP Benchmark for Python (합성 정답, RQ2)
+
+`BenchmarkPython@f1291485`, 테스트 케이스 1,230개(실제 취약 452), 범주 14개. Score = 100 × 범주 평균 J(J = TPR − FPR). 점추정만 냅니다.
+
+| 정책 | 테스트 케이스 안 경고 | 평균 TPR | 평균 FPR | Score |
+|---|---|---|---|---|
+| `grep:all` | 134 | 11.0% | 9.5% | 1.5 |
+| `semgrep:all` | 3,507 | 35.9% | 25.9% | 10.0 |
+| `semgrep:high` | 2,908 | 28.8% | 16.8% | 12.0 |
+| `codeql:default` | 319 | 32.2% | 19.0% | 13.2 |
+| `codeql:security-extended` | 319 | 32.2% | 19.0% | 13.2 |
+| `codeql:security-extended:high` | 271 | 26.7% | 15.3% | 11.4 |
+| `semgrep+codeql-ext` | 3,826 | 53.1% | 39.6% | 13.5 |
+
+공식 BenchmarkUtils 스코어카드와의 교차 검증은 하지 않았습니다(DESIGN §6.2의 요구, 미실행).
+
+### E1: 실제 CVE 수정 커밋 (RQ1, RQ2b)
+
+GitHub Advisory Database(`322bd466`)의 2022~2025 검토 권고 중 PyPI·npm, CVE 별칭, 수정 커밋 참조 1개, SAST 적용 CWE 조건을 통과한 838건에서 생태계별 40건을 뽑았고(시드 20261130, 프로젝트당 1건), 필터(OSI 라이선스 14, 크기 300 MB 초과 14, 미러·비유지 9, 머지 커밋 8, V⁻ 라이선스 미확인 4, 커밋 없음 2)를 지나 29건이 남았습니다. 30분 상한 때문에 그중 시드 고정 **14건**(Python 6, JS/TS 8, 프로젝트 14개)만 실행했습니다. 기준 매칭 (func, family), 95% 프로젝트 클러스터 부트스트랩 CI.
+
+| 정책 | Recall_loc | Recall_fix | RAR | Recall_fix^pre | 우연 수준(B1) |
+|---|---|---|---|---|---|
+| `grep:all` | 7.1% [0.0, 21.4] | 7.1% [0.0, 21.4] | 0.0% | 측정 불가(하한 0.0, 상한 7.1) | 6.0% |
+| `semgrep:all` | 35.7% [7.1, 64.3] | 21.4% [0.0, 42.9] | 14.3% [0.0, 35.7] | 21.4% [0.0, 42.9] | 15.5% |
+| `semgrep:high` | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
+| `codeql:default` | 0.0% | 0.0% | 0.0% | 0.0% | 0.0% |
+| `codeql:security-extended` | 7.1% [0.0, 21.4] | 7.1% [0.0, 21.4] | 0.0% | 측정 불가(하한 0.0, 상한 7.1) | 1.4% |
+| `semgrep+codeql-ext` | 42.9% [14.3, 71.4] | 28.6% [7.1, 57.1] | 14.3% [0.0, 35.7] | 측정 불가(하한 21.4, 상한 28.6) | 15.9% |
+
+- 탐지는 CVE 14건 중 최대 6건(Recall_loc)입니다. `semgrep:high`가 0인 것은 이 스냅샷에서 매칭된 Semgrep 경고가 모두 `WARNING`(공통 등급 medium)이기 때문입니다.
+- H2와 H4는 판정 전 조건(분모 30, 군집 10)에 걸려 모두 `inconclusive`입니다.
+- 함수 경계가 없는 JS/TS 9건은 func 기준이 line 기준으로 대체되었습니다(`func_fallback`).
+- 도구 실패 0건(196회 실행 중 비적용 78회).
+
+### E3: PR 재생 파일럿 (RQ3)
+
+저장소 4개(Python: GitPython, guarddog는 머지 커밋 기준, JS/TS: hono, ipx는 squash라 first-parent 커밋 기준)에서 2025-01-01~2025-06-30 착지 지점을 저장소당 5개씩 시드로 뽑아 **PR 20개**를 base·head에서 스캔했습니다. 마찰 표본 설계(§4.4: Scorecard 층화 30~50개 저장소)가 아니라 방법 점검용 파일럿입니다. 신규 경고는 같은 도구·규칙의 base 경고가 줄 대응으로 옮겨 온 자리에 없을 때만 셉니다.
+
+| 정책 | 신규 경고/PR 평균 | 중앙값 | p95 | PR Block Rate [95% CI] | 차단 경고 | FBR, FB/100 |
+|---|---|---|---|---|---|---|
+| `grep:all` | 0.00 | 0 | 0 | 0.0% | 0 | 판정 없음 |
+| `semgrep:all` | 5.90 | 0 | 55 | 25.0% [0.0, 75.0] | 118 | 판정 없음 |
+| `semgrep:high` | 0.00 | 0 | 0 | 0.0% | 0 | 판정 없음 |
+| `codeql:default` | 0.00 | 0 | 0 | 0.0% | 0 | 판정 없음 |
+| `codeql:security-extended` | 0.00 | 0 | 0 | 0.0% | 0 | 판정 없음 |
+| `semgrep+codeql-ext` | 5.90 | 0 | 55 | 25.0% [0.0, 75.0] | 118 | 판정 없음 |
+
+- **FBR, FB/100, Block Precision은 계산하지 않았습니다.** 차단 경고가 정당한지는 사람이 판정해야 하고(DESIGN §6.3), 판정은 0건입니다. `cpb triage sample`이 이 실행에서 맹검 양식을 만들 수 있습니다.
+- 억제 주석(`nosemgrep`, `# nosec`, `codeql[...]`/`lgtm[...]`)은 네 저장소의 고정 head에서 모두 0개였습니다.
+- CI Overhead(가장 넓은 구성, head 스냅샷)는 아래 실행 시간 표에 있습니다. 정책별 실제 구성 측정(E3t)은 하지 않았습니다.
+
+### 실행 시간과 전체 추정
+
+| 실행 | 범위 | 벽시계 | 도구 시간 합 |
+|---|---|---|---|
+| E2 OWASP (컨테이너) | 스냅샷 1개, Python 도구 3개 | 약 3분(첫 실행 Semgrep 148 s, CodeQL DB 생성·분석 약 2분) | — |
+| E1 (호스트, 작업자 3) | CVE 14건 = 스냅샷 28개 | 901 s(15분) | 2,597 s(CVE당 약 185 s) |
+| E3 (호스트, 작업자 3) | PR 20개 = 스냅샷 40개 | 713 s(12분, CodeQL DB는 직전 실행에서 재사용) | 2,192 s |
+
+**전체 추정**: 이번 표본의 탈락률(80건 → 29건, 36%)을 적용하면 E1 적격 838건에서 약 300건이 남습니다. 300건 × 185 s ≈ 15.4시간(도구 시간), 작업자 3개로 약 **5시간**, 클론 약 17 GB(이번 49개 저장소 2.7 GB 기준)입니다. 설계의 E1 목표 1,500건이면 약 26시간입니다. 이 기기 기준이며, 크기 상한을 설계값 2 GB로 올리면 큰 저장소가 들어와 더 늘어납니다.
+
+## v0.2 실제 실행 (실제 데이터, 실제 도구)
+
+위 결과를 낸 순서입니다. 네트워크가 필요한 단계는 `fetch`와 `meta`뿐이고, 도구는 컨테이너에서 `--network none`으로 돕니다.
 
 ```bash
-cpb fetch dataset --spec specs/datasets/cvefixes-1.0.8.yaml --dest data/cvefixes   # 12.7 GB, md5 확인
-# 압축을 풀고
-cpb ingest cvefixes --db <CVEfixes.db> --out data/cvefixes/dataset.jsonl          # 코드·작성자 정보 제거
-# data/repos.yaml 작성(SPDX, 미러 여부, 로컬 디렉터리) — v0.1은 수동
-cpb fetch repos --dataset data/cvefixes/dataset.jsonl --dest data/repos
-cpb fetch dataset --spec specs/datasets/cwe-4.21.yaml --dest data/cwe
-cpb run experiments/v0.1-recall.yaml          # 또는 --stage select / --stage tools, 이어서
-cpb score results/<run_id>
-cpb report results/<run_id>
+# 0) 컨테이너 런타임(기본은 PATH의 docker와 기본 소켓). 예: Rancher Desktop
+export CPB_DOCKER=~/.rd/bin/docker CPB_DOCKER_HOST=unix://$HOME/.rd/docker.sock
+docker pull semgrep/semgrep@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062
+docker pull python@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+docker pull node@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
+
+# 1) 고정 소스: 권고 DB(CC BY 4.0), 2024-12 규칙 스냅샷, OWASP BenchmarkPython(GPL, 재배포 안 함), CWE 4.21
+uv run cpb fetch ghsa --spec specs/datasets/ghsa.yaml --dest data/ghsa
+uv run cpb fetch git  --spec specs/sources/semgrep-rules-2024-12.yaml --dest data/rules/semgrep-rules
+uv run cpb fetch git  --spec specs/sources/owasp-benchmark-python.yaml --dest data/owasp/BenchmarkPython
+uv run cpb fetch dataset --spec specs/datasets/cwe-4.21.yaml --dest data/cwe
+# 2) CodeQL 번들: GitHub CodeQL Terms and Conditions를 읽고 동의하는 경우에만. sha256 확인 후 압축을 풉니다
+uv run cpb fetch codeql --spec specs/tools/codeql-bundle-2.27.6.yaml --platform linux-arm64 \
+    --dest data/codeql --accept-codeql-terms        # 컨테이너 VM이 x86_64면 linux64
+
+# 3) E1 데이터: ingest → 메타데이터만으로 표본 → 저장소 메타데이터(GitHub API) → 클론
+uv run cpb ingest ghsa --root data/ghsa --years 2022,2023,2024,2025 --out data/v02/ghsa.jsonl
+uv run cpb sample --dataset data/v02/ghsa.jsonl --out data/v02/sample.jsonl --per-group 40 --seed 20261130
+GITHUB_TOKEN=... uv run cpb meta repos --dataset data/v02/sample.jsonl --out data/v02/repos.yaml
+uv run cpb fetch repos --dataset data/v02/sample.jsonl --meta data/v02/repos.yaml \
+    --max-repo-kb 300000 --full --dest data/repos
+
+# 4) 세 실험. 30분 상한에 걸려 멈춰도 다시 실행하면 실행 캐시(work/v0.2-cache)에서 이어 갑니다
+uv run cpb run experiments/v0.2-owasp.yaml     # E2: OWASP Benchmark Python, Youden J
+uv run cpb run experiments/v0.2-recall.yaml    # E1: Recall_fix, RAR, Recall_fix^pre
+uv run cpb run experiments/v0.2-replay.yaml    # E3: PR 재생 마찰 (판정 레이블 없이)
 ```
 
-Semgrep CE, Bandit(`bandit[sarif]`), CodeQL은 사용자가 직접 설치합니다. CodeQL은 GitHub CodeQL 약관에 동의한 뒤, 쿼리 팩이 함께 들어 있는 CodeQL 번들(v2.27.6)을 내려받는 것을 전제로 합니다(오프라인 동작은 미확인). 설정의 도구 버전, Semgrep 규칙 SHA, CodeQL 쿼리 팩 버전이 설치된 것과 다르면 도구를 실행하기 전에 멈춥니다. 시간 홀드아웃 솔트는 `.env_template`을 참고해 `CPB_HOLDOUT_SALT`로 넘깁니다(`.env`는 커밋하지 않습니다).
+- **호스트 실행(대체 경로)**: 같은 고정 버전을 호스트에 설치하고 `CPB_NO_CONTAINER=1`로 실행합니다. Semgrep은 `pip install semgrep==1.187.0`, CodeQL은 호스트용 번들(`--platform osx64` 등)의 `codeql`을 `PATH`에 둡니다. JS/TS 추출에는 `node`가 필요합니다. 네트워크 격리는 없습니다. 실행 매니페스트의 도구 지문에 컨테이너 항목이 없으면 호스트 실행입니다.
+- 같은 입력이면 `scores.json`·`benchmark.json`·`friction.json`과 보고서는 바이트 단위로 같습니다. `timing*.json(l)`과 매니페스트의 시각만 달라집니다.
+- 판정(사람)은 [docs/triage-guide.md](docs/triage-guide.md)의 도구와 양식으로 합니다. 이 저장소에는 판정 결과가 없습니다.
+
+## v0.2에서 되는 것과 안 되는 것
+
+"된다"는 실제 데이터·실제 도구로 끝까지 한 번 실행해 결과를 얻은 것만 적었습니다.
+
+| 된다 | 아직 안 된다(이유) |
+|---|---|
+| E1: GHSA 수정 커밋 표본 → 필터 → V⁻·V⁺ 스캔 → Recall_loc / Recall_fix / RAR / Recall_fix^pre / 우연 수준(CVE 14건) | 설계 규모(1,500건). 이 기기에서 추정 5~26시간이고 30분 상한이 있어 표본만 실행. CVEfixes는 12.7 GB가 약 0.3 MB/s로 내려와(약 12시간) 쓰지 않았다 |
+| E2: OWASP Benchmark Python 7개 정책 Youden J, 범주별 TPR·FPR | BenchmarkUtils와 교차 검증, OWASP Java(v0.3) |
+| E3: PR 재생 → 신규 경고(줄 대응), Alerts per PR, PR Block Rate(CI), 억제 주석 밀도, 도구 시간 | FBR, FB/100, Block Precision, P̂, eFPR: **사람 판정 레이블이 없어 계산하지 않았다** |
+| Semgrep CE·CodeQL을 `--network none` 컨테이너에서 실행(E2), 같은 버전 호스트 실행(E1·E3) | E1·E3의 컨테이너 실행: 공유 VM 경합으로 30분을 넘었고 데몬이 25분간 멈췄다 |
+| CodeQL 번들만으로 오프라인 분석(`--no-download`), default·security-extended DB 공유 | 스위트 사후 필터 동등성(§8.1), CI Overhead의 정책별 실제 구성 측정(E3t) |
+| 저장소 메타데이터 자동 수집(GitHub API), 실행 캐시, 병렬 실행 | MoreFixes·Project KB, Opengrep·Bandit·gosec 실제 실행 |
+| 맹검 판정 도구(층화 표본, 양식, 가져오기, κ·PABAK·AC1) | **판정 자체**(G1 검증, G3 경고 판정, 2인 일치도). 사람이 해야 하는 일이라 대신하지 않았다 |
+| v0.1의 모든 기능과 오프라인 합성 샘플 | 사전 등록, H1(셀 12개 필요), H3, H5 |
+
+**LLM**: 이 프로젝트는 정답 구성, 판정, 매칭, 보고서 어디에도 LLM을 쓰지 않습니다. 따라서 **실제 모델 결과는 없습니다.**
 
 ## 대상 (계획)
 
 - **도구**: Semgrep CE / Opengrep 엔진, CodeQL CLI(표준 쿼리 스위트), Bandit, gosec, 단순 grep 기준선
 - **Semgrep 계열 규칙**: Semgrep의 결과 공개 허가 여부에 따라 현행 `semgrep-rules` 또는 라이선스 변경 직전 스냅샷(2024-12-13, LGPL-2.1 + Commons Clause). `opengrep-rules`는 같은 시점에서 갈라진 뒤 archived된 사본입니다
 - **언어**: v0.1 Python, JavaScript/TypeScript → v0.3 Java → v0.4 Go
-- **정답 데이터**: CVEfixes, MoreFixes, SAP Project KB, GitHub Advisory Database, OWASP Benchmark(Java/Python)
+- **정답 데이터**: GitHub Advisory Database(v0.2 실제 실행), CVEfixes, MoreFixes, SAP Project KB, OWASP Benchmark(Java/Python)
 - **출력 형식**: SARIF 2.1.0 (Errata 01)
 
 ## 원칙
@@ -117,7 +204,7 @@ Semgrep CE, Bandit(`bandit[sarif]`), CodeQL은 사용자가 직접 설치합니�
 - Semgrep 규칙 2024-12-13 직전 스냅샷, Opengrep 규칙(`opengrep/opengrep-rules`, archived): LGPL-2.1 + Commons Clause v1.0
 - CodeQL CLI: GitHub CodeQL Terms and Conditions (학술 연구, OSI 코드베이스 분석, GitHub.com에서 호스팅·유지되는 OSI 코드베이스에 한한 자동화 분석용 DB 생성 허용, 재배포 금지). **사용자가 약관에 동의하고 직접 내려받아야 합니다.** CodeQL 쿼리(`github/codeql`)는 MIT
 - OWASP Benchmark: GPL-2.0(Java) / GPL-3.0(Python)
-- CVEfixes: 코드 MIT, 데이터 CC BY 4.0. MoreFixes: MIT / Apache-2.0 / CC BY 4.0 혼합 고지. SAP Project KB: Apache-2.0 + CC0-1.0. GitHub Advisory Database: CC BY 4.0
+- CVEfixes: 코드 MIT, 데이터 CC BY 4.0. MoreFixes: MIT / Apache-2.0 / CC BY 4.0 혼합 고지. SAP Project KB: Apache-2.0 + CC0-1.0. GitHub Advisory Database: CC BY 4.0(v0.2 결과의 CVE·커밋 목록과 집계는 이 데이터에서 파생, 출처와 변경 사항은 [NOTICE](NOTICE))
 - CWE: MITRE CWE Terms of Use (사본에 저작권 표시와 약관 재현)
 
 자세한 내용과 확인 상태는 [DESIGN.md §4](DESIGN.md#4-데이터셋-도구-대상과-라이선스)와 [§14 사실 확인 로그](DESIGN.md#14-사실-확인-로그)를 참조하세요. 이 문서는 법률 자문이 아닙니다.
@@ -127,8 +214,8 @@ Semgrep CE, Bandit(`bandit[sarif]`), CodeQL은 사용자가 직접 설치합니�
 | 버전 | 내용 |
 |---|---|
 | v0.0 | 규모 산정(필터 후 표본 수, 스냅샷당 비용), 예산 상한, Semgrep·GitHub 사용 문의, 시간 홀드아웃 봉인 |
-| v0.1 (진행 중) | CVEfixes 기반 RQ1 파일럿(Python, JS/TS), Semgrep/CodeQL/Bandit/grep 기준선, 잔존 판정과 우연 수준, 규칙 선행 재현율, 사전 등록, 재현 파이프라인. 파이프라인과 합성 샘플 완료, 실데이터·사전 등록 미완 |
-| v0.2 | 오탐: OWASP Benchmark(H1 Python), 수정 후 잔존 경고, 맹검 판정 표본, Opengrep 엔진 |
+| v0.1 | CVEfixes 기반 RQ1 파일럿(Python, JS/TS), Semgrep/CodeQL/Bandit/grep 기준선, 잔존 판정과 우연 수준, 규칙 선행 재현율, 사전 등록, 재현 파이프라인. 파이프라인과 합성 샘플 완료. 사전 등록 미완 |
+| v0.2 (현재) | 오탐: OWASP Benchmark(H1 Python), 수정 후 잔존 경고, 맹검 판정 표본, Opengrep 엔진. **실제 데이터·실제 도구 첫 실행(E1 14건, E2, E3 파일럿)과 판정 도구 완료.** 판정, H1, Opengrep, BenchmarkUtils 교차 검증 미완 |
 | v0.3 | 마찰: PR 재생, CI Overhead(정책별 실제 구성), 억제 주석 채굴, Java(H1 Java) |
 | v0.4 | 정책 공간 전체와 파레토 분석, diff 스캔 마찰, Go, 판정자 간 일치도 |
 | v0.5 | 층별 일반화, 미탐 원인 분석 |

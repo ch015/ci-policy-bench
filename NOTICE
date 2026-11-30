@@ -19,6 +19,20 @@ Referenced, not redistributed
   committed.
 - SPDX license identifiers in specs/spdx/osi-allowlist.yaml come from the SPDX
   License List 3.29.0 (https://spdx.org/licenses/).
+- GitHub Advisory Database (github/advisory-database), licensed under
+  CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). The v0.2
+  experiments derive (CVE ID, repository, fix commit, CWE IDs, publication
+  date) from it at commit 322bd4662613dad4cbccd2c18253723f32847d5d. Changes:
+  only reviewed PyPI/npm advisories with a CVE alias and exactly one
+  referenced GitHub commit are kept; the earlier of the GHSA and NVD
+  publication dates is used; advisory text is dropped. No advisory data is
+  committed here; it is fetched by the user (specs/datasets/ghsa.yaml).
+  Figures in README.md and DESIGN.md that count these advisories are
+  derived from it.
+- OWASP Benchmark for Python (GPL-3.0) and the semgrep-rules snapshot
+  0f5a85ce (LGPL-2.1 + Commons Clause) are cloned by the user at pinned
+  commits (specs/sources/) and never copied here; only aggregate scores and
+  rule ids are published.
 - Datasets (CVEfixes and others) and tools (Semgrep, CodeQL, Bandit) are
   fetched or installed by the user under their own licenses and terms. See
   DESIGN.md §4 for licenses and §4.5 for the compliance policy. The CodeQL CLI
