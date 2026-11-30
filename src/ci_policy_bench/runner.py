@@ -6,8 +6,10 @@ locations and provenance per CVE.
 
 from __future__ import annotations
 
+import json
 import os
 import platform
+import shutil
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -25,10 +27,38 @@ ROOT = Path(".")
 TOOLS_LOCK = Path("specs/tools.lock.yaml")
 
 
+def cached_run(ad: ToolAdapter, fingerprint: dict, snap: Path, out: Path, ctx: dict, cache_dir: str | None):
+    """Run `ad`, or reuse a successful earlier SARIF for the same tool and commit.
+
+    The cache key is the tool's full fingerprint (engine version, image id,
+    rules HEAD, suite, ...) plus the commit SHA, so any change to the tool
+    misses the cache (DESIGN §10.4 run cache). Only `ok` runs are cached.
+    The wall time of the original run is returned with the cached SARIF.
+    """
+    from .tools.base import RunResult
+    sha = ctx.get("sha")
+    if not cache_dir or not sha or ad.cfg.get("adapter") == "recorded":  # recorded SARIF is keyed by CVE/role
+        return ad.run(snap, out, ctx)
+    key = sha256_bytes(canonical_json(fingerprint).encode())[:16]
+    base = Path(cache_dir) / ad.id / key
+    hit, meta = base / f"{sha}.sarif", base / f"{sha}.json"
+    if hit.exists() and meta.exists():
+        out.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(hit, out)
+        return RunResult("ok", int(json.loads(meta.read_text())["wall_ms"]), str(out), "")
+    rr = ad.run(snap, out, ctx)
+    if rr.status == "ok" and rr.sarif_path:
+        base.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(rr.sarif_path, hit)
+        meta.write_text(json.dumps({"wall_ms": rr.wall_ms}))
+    return rr
+
+
 class ToolSet:
     """Adapters of an experiment, with pins checked before anything runs."""
 
     def __init__(self, cfg: dict):
+        self.cache_dir = cfg.get("tool_cache")
         self.adapters: list[ToolAdapter] = [make_adapter(t, ROOT) for t in cfg["tools"]]
         self.fingerprints = {a.id: a.version() for a in self.adapters}  # raises on pin mismatch
         self.overrides = {a.id: a.severity_overrides() for a in self.adapters}
@@ -44,7 +74,7 @@ class ToolSet:
             if languages is not None and langs is not None and not (langs & languages):
                 runs.append({**ctx, "tool": ad.id, "status": "na", "message": "", "wall_ms": 0})
                 continue
-            rr = ad.run(snap, sarif_dir / f"{ad.id}.sarif", ctx)
+            rr = cached_run(ad, self.fingerprints[ad.id], snap, sarif_dir / f"{ad.id}.sarif", ctx, self.cache_dir)
             runs.append({**ctx, "tool": ad.id, "status": rr.status, "message": rr.message, "wall_ms": rr.wall_ms})
             if rr.status != "ok":
                 continue
@@ -63,7 +93,8 @@ def parallel_map(fn, items: list, workers: int) -> list:
 
 def content_run_id(cfg: dict, extra: object, fingerprints: dict) -> str:
     clean = {k: v for k, v in cfg.items()
-             if k not in ("workdir", "results_dir", "repo_root", "parallel") and not k.startswith("_")}
+             if k not in ("workdir", "results_dir", "repo_root", "parallel", "keep_snapshots", "tool_cache")
+             and not k.startswith("_")}
     h = sha256_bytes((canonical_json(clean) + canonical_json(extra) + canonical_json(fingerprints)
                       + __version__).encode())
     return f"{cfg['name']}-{h[:12]}"

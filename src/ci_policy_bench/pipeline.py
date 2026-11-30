@@ -27,7 +27,7 @@ from .snapshot import checkout, index_snapshot
 from .targets import load_list, seal_holdout, select
 from .tools import make_adapter
 from .tools.base import version_matches
-from .runner import parallel_map
+from .runner import cached_run, parallel_map
 from .util import (CpbError, canonical_json, git, read_json, read_jsonl, sha256_bytes, sha256_file, split_lines,
                    write_json, write_jsonl)
 
@@ -133,7 +133,8 @@ def _run_id(cfg: dict, targets: list[Target], fingerprints: dict) -> str:
     experiment gets the same id on any machine or checkout location.
     """
     clean = {k: v for k, v in cfg.items()
-             if k not in _LOCATION_KEYS and k not in ("parallel", "keep_snapshots") and not k.startswith("_")}
+             if k not in _LOCATION_KEYS and k not in ("parallel", "keep_snapshots", "tool_cache")
+             and not k.startswith("_")}
     prov = dict(clean.get("provenance") or {})
     if prov.get("rules_repos"):
         prov["rules_repos"] = sorted(prov["rules_repos"])
@@ -213,7 +214,7 @@ def stage_tools(cfg: dict) -> Path:
                     runs_.append({"cve_id": t.cve_id, "role": role, "tool": ad.id, "status": "na", "message": ""})
                     continue
                 sarif_path = work / "sarif" / ad.id / t.cve_id / f"{role}.sarif"
-                rr = ad.run(snap, sarif_path, ctx)
+                rr = cached_run(ad, fingerprints["tools"][ad.id], snap, sarif_path, ctx, cfg.get("tool_cache"))
                 runs_.append({"cve_id": t.cve_id, "role": role, "tool": ad.id, "status": rr.status,
                               "message": rr.message})
                 timing_.append({"cve_id": t.cve_id, "role": role, "tool": ad.id, "wall_ms": rr.wall_ms})

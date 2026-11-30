@@ -20,6 +20,9 @@ repos_meta: data/v02/repos.yaml
 repo_root: data/repos
 workdir: work/v0.2
 results_dir: results
+# Run cache (DESIGN §10.4): SARIF of successful runs, keyed by the tool's full
+# fingerprint and the commit. A run stopped at the 30-minute cap resumes here.
+tool_cache: work/v0.2-cache
 parallel: 2
 keep_snapshots: false
 

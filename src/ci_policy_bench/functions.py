@@ -9,6 +9,7 @@ tree-sitter (MIT) is the planned parser for JS/TS, Java and Go.
 from __future__ import annotations
 
 import ast
+import warnings
 from dataclasses import dataclass
 
 LANG_BY_EXT = {
@@ -42,7 +43,10 @@ def functions_for(path: str, text: str) -> list[Func] | None:
     if language_of(path) != "python":
         return None
     try:
-        tree = ast.parse(text)
+        with warnings.catch_warnings():
+            # target code is untrusted input; its invalid escapes etc. are not our warnings
+            warnings.simplefilter("ignore", SyntaxWarning)
+            tree = ast.parse(text)
     except (SyntaxError, ValueError):
         return None
     out: list[Func] = []

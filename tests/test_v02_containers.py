@@ -87,3 +87,24 @@ def test_codeql_container_shares_db_across_suites(tmp_path, fake_docker, monkeyp
     with pytest.raises(CpbError, match="bundle"):
         CodeQLAdapter({**base, "id": "x", "suite": "codeql/python-queries@1.9.2:a.qls", "bundle": None},
                       tmp_path).exe()
+
+
+def test_run_cache_reuses_sarif_only_for_the_same_tool_fingerprint(tmp_path, fake_docker, monkeypatch):
+    """DESIGN §10.4 run cache: a second run of the same tool on the same commit
+    does not execute the tool; a different fingerprint misses the cache."""
+    from ci_policy_bench.runner import cached_run
+    _rules(tmp_path)
+    snap = tmp_path / "snap"
+    snap.mkdir()
+    (snap / "a.py").write_text("x = eval(y)\n")
+    monkeypatch.setenv("FAKE_ONCE", str(tmp_path / "once"))  # the fake writes SARIF only on its first call
+    ad = SemgrepAdapter({"id": "s", "adapter": "semgrep", "rules_root": "rules", "rules_dirs": ["python"],
+                         "container": {"image": f"semgrep/semgrep@{DIGEST}"}}, tmp_path)
+    fp = {"version": "1.187.0"}
+    ctx = {"sha": "e" * 40}
+    r1 = cached_run(ad, fp, snap, tmp_path / "o1.sarif", ctx, str(tmp_path / "cache"))
+    r2 = cached_run(ad, fp, snap, tmp_path / "o2.sarif", ctx, str(tmp_path / "cache"))
+    assert r1.status == r2.status == "ok" and r2.wall_ms == r1.wall_ms
+    assert (tmp_path / "o2.sarif").read_bytes() == (tmp_path / "o1.sarif").read_bytes()
+    r3 = cached_run(ad, {"version": "1.187.1"}, snap, tmp_path / "o3.sarif", ctx, str(tmp_path / "cache"))
+    assert r3.status == "fail"  # cache miss -> the tool ran again (and the fake wrote nothing)
