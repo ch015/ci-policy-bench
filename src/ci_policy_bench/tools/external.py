@@ -1,20 +1,24 @@
 """Adapters for installed external tools (Semgrep CE, CodeQL CLI, Bandit).
 
 These tools are NOT bundled. CodeQL must be downloaded by the user after
-accepting the GitHub CodeQL Terms (DESIGN §4.5-3, §10.3). The test suite
-checks command construction and drives the Semgrep adapter with a fake
-script; it never executes the real binaries.
+accepting the GitHub CodeQL Terms (DESIGN §4.5-3, §10.3; `cpb fetch codeql`).
+Each adapter runs on the host or, with a `container:` block, in a
+network-off container (tools/container.py). The default test suite checks
+command construction and drives the adapters with fake scripts; the real
+tools run only in the v0.2 experiments (README).
 """
 
 from __future__ import annotations
 
 import hashlib
+import threading
 from pathlib import Path
 
 import yaml
 
 from ..util import CpbError, git
 from .base import ExternalTool, RunResult
+from .container import Mount
 
 
 def _dir_fingerprint(root: Path, rel_dirs: list[str]) -> dict:
@@ -50,18 +54,31 @@ class SemgrepAdapter(ExternalTool):
             raise CpbError(f"tool {self.id}: semgrep adapter needs 'rules_root' (a rules checkout)")
         self.root = base / root
         self.dirs = list(cfg.get("rules_dirs") or ["."])
+        if self.container is not None:
+            # Without these, `semgrep --version` waits ~2 minutes for a version
+            # check that cannot succeed under --network none (seen 2026-11-30).
+            self.container.env.setdefault("SEMGREP_ENABLE_VERSION_CHECK", "0")
+            self.container.env.setdefault("SEMGREP_SEND_METRICS", "off")
 
     def config_dirs(self) -> list[Path]:
         return [self.root / d if d != "." else self.root for d in self.dirs]
+
+    def _guest_config_dirs(self) -> list[str]:
+        if self.container is None:
+            return [str(d) for d in self.config_dirs()]
+        return ["/rules" if d == "." else f"/rules/{d}" for d in self.dirs]
+
+    def extra_mounts(self) -> list[Mount]:
+        return [Mount(self.root, "/rules", True)] if self.container is not None else []
 
     def command(self, snapshot: Path, out_sarif: Path) -> list[list[str]]:
         # --metrics off and --disable-version-check keep Semgrep from contacting
         # its servers (version_check defaults to true, review m-09).
         # --no-rewrite-rule-ids keeps rule ids equal to the ids in the rule
         # files (rewrite_rule_ids defaults to true, review M-06).
-        cmd = [self.bin() or self.binary, "scan"]
-        for d in self.config_dirs():
-            cmd += ["--config", str(d)]
+        cmd = [self.exe(), "scan"]
+        for d in self._guest_config_dirs():
+            cmd += ["--config", d]
         cmd += ["--sarif", "--output", str(out_sarif), "--metrics", "off", "--disable-version-check",
                 "--no-rewrite-rule-ids", str(snapshot)]
         return [cmd]
@@ -103,7 +120,7 @@ class SemgrepAdapter(ExternalTool):
 
     def run(self, snapshot: Path, out_sarif: Path, ctx: dict) -> RunResult:
         # semgrep exits 0 with or without findings unless --error is given
-        return self._exec(self.command(snapshot, out_sarif), out_sarif, ok_codes=(0,))
+        return self._exec(snapshot, out_sarif, ok_codes=(0,))
 
 
 class CodeQLAdapter(ExternalTool):
@@ -129,24 +146,70 @@ class CodeQLAdapter(ExternalTool):
             raise CpbError(f"tool {self.id}: suite must pin the query pack version as pack@version:path "
                            f"(got {cfg['suite']!r})")
 
-    def command(self, snapshot: Path, out_sarif: Path) -> list[list[str]]:
-        b = self.bin() or self.binary
-        db = out_sarif.parent / (out_sarif.stem + ".codeql-db")
-        return [
-            [b, "database", "create", str(db), f"--language={self.cfg['language']}",
-             f"--source-root={snapshot}", f"--build-mode={self.cfg.get('build_mode', 'none')}",
-             "--overwrite"],
-            [b, "database", "analyze", str(db), self.cfg["suite"], "--format=sarif-latest",
-             f"--output={out_sarif}"],
-        ]
+    def extra_mounts(self) -> list[Mount]:
+        if self.container is None:
+            return []
+        bundle = self.path("bundle")
+        if bundle is None:
+            raise CpbError(f"tool {self.id}: containerized codeql needs 'bundle' (directory of the "
+                           "extracted CodeQL bundle, see `cpb fetch codeql`)")
+        return [Mount(bundle, "/opt/codeql", True)]
+
+    def exe(self) -> str:
+        if self.container is not None:
+            self.extra_mounts()  # validates 'bundle'
+            return "/opt/codeql/codeql"
+        return super().exe()
+
+    def command(self, snapshot: Path, out_sarif: Path, db: Path | None = None,
+                create: bool = True) -> list[list[str]]:
+        b = self.exe()
+        db = db or out_sarif.parent / (out_sarif.stem + ".codeql-db")
+        threads = str(self.cfg.get("threads", 0))
+        tune = [f"--threads={threads}"] + ([f"--ram={self.cfg['ram_mb']}"] if self.cfg.get("ram_mb") else [])
+        cmds = []
+        if create:
+            cmds.append([b, "database", "create", str(db), f"--language={self.cfg['language']}",
+                         f"--source-root={snapshot}", f"--build-mode={self.cfg.get('build_mode', 'none')}",
+                         "--overwrite", *tune])
+        # --no-download: query packs must come from the bundle (offline, review m-11)
+        cmds.append([b, "database", "analyze", str(db), self.cfg["suite"], "--format=sarif-latest",
+                     f"--output={out_sarif}", "--no-download", *tune])
+        return cmds
 
     def version(self) -> dict:
         v = super().version()
         v["suite"] = self.cfg["suite"]
         return v
 
+    _locks: dict[str, threading.Lock] = {}
+    _locks_guard = threading.Lock()
+
     def run(self, snapshot: Path, out_sarif: Path, ctx: dict) -> RunResult:
-        return self._exec(self.command(snapshot, out_sarif), out_sarif)
+        """With `db_cache`, tools of the same language share one database per
+        commit (`ctx["sha"]`): the database depends on the source tree and the
+        extractor only, not on the query suite. Created once, then analyzed
+        by each suite."""
+        cache = self.path("db_cache")
+        sha = ctx.get("sha")
+        if cache is None or not sha:
+            return self._exec(snapshot, out_sarif)
+        key = f"{self.cfg['language']}-{self.cfg.get('build_mode', 'none')}-{sha}"
+        host_db = cache / key
+        with self._locks_guard:
+            lock = self._locks.setdefault(str(host_db), threading.Lock())
+        with lock:
+            cache.mkdir(parents=True, exist_ok=True)
+            done = host_db / ".cpb-complete"
+            create = not done.exists()
+
+            def cmds(snap, out, paths):
+                return self.command(snap, out, db=paths[cache] / key, create=create)
+
+            rr = self._exec(snapshot, out_sarif, cmds_fn=cmds, extra=[(cache, "/dbcache")])
+            if create and rr.status == "ok":
+                done.write_text("ok\n", encoding="utf-8")
+            return rr
 
 
 class BanditAdapter(ExternalTool):
@@ -156,8 +219,8 @@ class BanditAdapter(ExternalTool):
     fmt = "bandit"
 
     def command(self, snapshot: Path, out_sarif: Path) -> list[list[str]]:
-        return [[self.bin() or self.binary, "-r", str(snapshot), "-f", "sarif", "-o", str(out_sarif)]]
+        return [[self.exe(), "-r", str(snapshot), "-f", "sarif", "-o", str(out_sarif)]]
 
     def run(self, snapshot: Path, out_sarif: Path, ctx: dict) -> RunResult:
         # bandit exits 1 when it reports issues
-        return self._exec(self.command(snapshot, out_sarif), out_sarif, ok_codes=(0, 1))
+        return self._exec(snapshot, out_sarif, ok_codes=(0, 1))

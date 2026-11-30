@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..util import CpbError
+from .container import Container, Mount
 
 _VERSION = re.compile(r"(?<![\d.])(\d+(?:\.\d+)+)(?![\d])")
 
@@ -84,6 +85,10 @@ class ToolAdapter:
     def run(self, snapshot: Path, out_sarif: Path, ctx: dict) -> RunResult:
         raise NotImplementedError
 
+    def sarif_root(self, snapshot: Path) -> Path:
+        """Directory the SARIF artifact paths are relative to."""
+        return snapshot
+
 
 def clear_output(out_sarif: Path) -> None:
     """Remove outputs of an earlier run before running again (review M-03)."""
@@ -96,19 +101,55 @@ def clear_output(out_sarif: Path) -> None:
 
 
 class ExternalTool(ToolAdapter):
-    """Adapter that shells out to an installed binary."""
+    """Adapter that shells out to a binary, on the host or in a container.
+
+    With a `container:` block (DESIGN §10.3) every command runs through
+    `docker run --network none` with the snapshot mounted read-only at /src
+    and the output directory at /out; adapters add their own read-only
+    mounts (rules, CodeQL bundle). Without it the binary runs on the host.
+    """
 
     binary = ""
 
+    def __init__(self, cfg: dict, base: Path):
+        super().__init__(cfg, base)
+        self.container = Container.from_cfg(cfg["container"], self.id) if cfg.get("container") else None
+
+    # -- binary location -------------------------------------------------
     def bin(self) -> str | None:
+        if self.container is not None:
+            return self.container.docker if self.container.available() else None
         return shutil.which(self.cfg.get("binary", self.binary))
 
+    def exe(self) -> str:
+        """The program name used inside commands (container path or host binary)."""
+        if self.container is not None:
+            return self.cfg["container"].get("binary") or self.cfg.get("binary") or self.binary
+        return self.bin() or self.cfg.get("binary", self.binary)
+
+    def extra_mounts(self) -> list[Mount]:
+        return []
+
+    def sarif_root(self, snapshot: Path) -> Path:
+        # In a container the tool saw the snapshot at /src and may write
+        # absolute guest paths (Semgrep: "/src/app.py").
+        return Path("/src") if self.container is not None else snapshot
+
+    def guest(self, host: Path) -> str:
+        """Path of a host file as the command should see it."""
+        return str(host)
+
+    # -- version -----------------------------------------------------------
+    def _run_raw(self, cmd: list[str], timeout: int, mounts: list[Mount] | None = None):
+        if self.container is not None:
+            return self.container.run(cmd, (mounts or []) + self.extra_mounts(), timeout)
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+
     def reported_version(self) -> str | None:
-        b = self.bin()
-        if b is None:
+        if self.bin() is None:
             return None
         try:
-            proc = subprocess.run([b, "--version"], capture_output=True, text=True, timeout=60)
+            proc = self._run_raw([self.exe(), "--version"], 120)
         except (OSError, subprocess.TimeoutExpired):
             return None
         text = (proc.stdout or proc.stderr or "").strip()
@@ -117,28 +158,49 @@ class ExternalTool(ToolAdapter):
     def version(self) -> dict:
         v = {"adapter": self.cfg["adapter"], "binary": self.cfg.get("binary", self.binary),
              "version": self.reported_version()}
+        if self.container is not None:
+            v["container_image"] = self.container.image
+            v["container_image_id"] = self.container.image_id()
         pinned = self.cfg.get("version")
         if pinned:
             if self.bin() is None:
-                raise CpbError(f"tool {self.id}: {v['binary']} not installed (pinned version {pinned})")
+                what = self.container.docker if self.container is not None else v["binary"]
+                raise CpbError(f"tool {self.id}: {what} not installed (pinned version {pinned})")
             if not version_matches(str(pinned), v["version"]):
                 raise CpbError(f"tool {self.id}: installed version {v['version']!r} "
                                f"does not match pinned version {pinned!r}")
         v["pinned"] = pinned
         return v
 
-    def _exec(self, cmds: list[list[str]], out_sarif: Path, ok_codes=(0,), cwd: Path | None = None) -> RunResult:
+    # -- execution -----------------------------------------------------------
+    def command(self, snapshot: Path, out_sarif: Path) -> list[list[str]]:
+        raise NotImplementedError
+
+    def _exec(self, snapshot: Path, out_sarif: Path, ok_codes=(0,), cmds_fn=None,
+              extra: list[tuple[Path, str]] | None = None) -> RunResult:
+        """Run the commands. `cmds_fn(snapshot, out_sarif, paths)` may replace
+        `command`; `extra` lists additional read-write (host dir, guest dir)
+        mounts, and `paths` maps each host dir to the path the command uses."""
         clear_output(out_sarif)
         if self.bin() is None:
-            return RunResult("fail", 0, None, f"{self.cfg.get('binary', self.binary)} not installed")
+            what = self.container.docker if self.container is not None else self.cfg.get("binary", self.binary)
+            return RunResult("fail", 0, None, f"{what} not installed")
+        fn = cmds_fn or (lambda snap, out, _paths: self.command(snap, out))
+        extra = extra or []
+        if self.container is not None:
+            cmds = fn(Path("/src"), Path("/out") / out_sarif.name, {h: Path(g) for h, g in extra})
+            mounts = [Mount(snapshot, "/src", True), Mount(out_sarif.parent, "/out", False)]
+            mounts += [Mount(h, g, False) for h, g in extra]
+        else:
+            cmds, mounts = fn(snapshot, out_sarif, {h: h for h, _ in extra}), []
         t0 = time.monotonic()
         for cmd in cmds:
             try:
-                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=self.timeout_s, cwd=cwd)
+                proc = self._run_raw(cmd, self.timeout_s, mounts)
             except subprocess.TimeoutExpired:
                 return RunResult("timeout", int((time.monotonic() - t0) * 1000), None, "timeout")
             if proc.returncode not in ok_codes:
-                tail = (proc.stderr or "")[-500:]
+                tail = (proc.stderr or proc.stdout or "")[-500:]
                 return RunResult("fail", int((time.monotonic() - t0) * 1000), None, tail)
         ms = int((time.monotonic() - t0) * 1000)
         if not out_sarif.exists():
