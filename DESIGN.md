@@ -648,6 +648,8 @@ ci-policy-bench/
 
 **새 clone 검증(2026-11-30)**: 로컬 저장소를 `/private/tmp/claude-501` 아래로 새로 clone하고 README 명령으로 설치(`uv sync --frozen`), 전체 테스트, 합성 샘플(재실행 바이트 동일), 데이터 내려받기(`fetch ghsa|git|dataset`, `ingest`, `sample`, `meta`, `fetch repos`)와 세 실험을 실행했다. CodeQL 번들 단계는 `--accept-codeql-terms` 없이 실행하면 멈추는 것만 확인했고, 약관 동의는 저장소 소유자의 결정이라 대신하지 않았다. 번들은 이미 sha256을 확인한 사본을 연결했다. 결과: 선택된 대상 14건이 바이트 단위로 같았다(GitHub 메타데이터 중 저장소 2개의 크기·push 날짜만 바뀜). **E2 `benchmark.json` 동일. E3 `friction.json`·`new_alerts.jsonl` 동일. E1은 Semgrep JS 경고 13건(약 6,100건 중)이 달라** 1차 지표는 같고 민감도 표 한 칸(`semgrep:all` file/any 21.4% ↔ 28.6%)이 달랐다. 같은 스냅샷을 Semgrep으로 연달아 돌려도 결과 수가 349·351·351(`-j 1`: 373·373·367)로 바뀌었다. 규칙별 시간 제한(이미 끔)과 무관하고, `--verbose`에 시간 초과나 fixpoint 메시지가 없어 원인은 확인하지 못했다 ⚠️. 대응(미구현): 같은 스냅샷 3회 실행 후 교집합·합집합으로 민감도를 보고(§10.4).
 
+**v0.2 구현 검토 반영 후 재검증(2026-11-30, HEAD `62f70b9`)**: 새 clone(작업 로그는 clone 밖)에서 README 명령을 다시 실행했다. 설치, 테스트 143개 통과, 합성 샘플 재실행 바이트 동일, `fetch`·`ingest`·`sample`·`meta`·`fetch repos`(CodeQL은 약관 플래그 없이 멈추는 것만 확인하고 확인된 번들을 연결). E2(컨테이너, 73 s): `benchmark.json`이 공개 수치와 같음. E1(호스트, 983 s, 부하 평균 약 50): 1차 지표와 우연 수준 모두 같고, Semgrep JS 경고 13건(6,127건 중) 차이로 민감도 표의 `semgrep:all`·`semgrep+codeql-ext` file/any 칸만 달랐다(위의 비결정성). E3(호스트, 1,056 s): `prs.jsonl`·`new_alerts.jsonl` 동일. 세 보고서 모두 커밋 `62f70b9`, 수정된 추적 파일 0으로 찍혔다. 결과 디렉터리는 `/private/tmp/claude-501/cpb-v02fix-final-1796022294/ci-policy-bench/results/`(저장소 밖)이다.
+
 **v0.2 실행 중 발견한 문제와 조치**(재발 방지 테스트 포함)
 
 | 문제 | 증상 | 조치 |
