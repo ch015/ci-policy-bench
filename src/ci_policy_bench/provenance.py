@@ -19,15 +19,25 @@ from .util import git, split_lines
 _WS = re.compile(r"\s+")
 
 
-def born_dates(rules_repo: Path, rule_files: dict[str, str]) -> dict[str, str]:
-    """rule id -> YYYY-MM-DD of the commit that added its file (first add, following renames)."""
-    out: dict[str, str] = {}
-    for rid, rel in sorted(rule_files.items()):
+def born_dates(rules_repo: Path, rule_files: dict[str, str], workers: int = 8) -> dict[str, str]:
+    """rule id -> YYYY-MM-DD of the commit that added its file (first add, following renames).
+
+    One `git log --follow` per file, run in parallel threads. A single
+    history pass without --follow was tried and gave later dates for 143 of
+    1,918 semgrep-rules files (renames --follow detects and plain -M does
+    not), so it is not used.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(rel: str) -> str | None:
         log = git(rules_repo, "log", "--follow", "--diff-filter=A", "--format=%cs", "--", rel)
         dates = [d for d in log.split() if d]
-        if dates:
-            out[rid] = min(dates)
-    return out
+        return min(dates) if dates else None
+
+    items = sorted(rule_files.items())
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
+        found = list(ex.map(one, [rel for _, rel in items]))
+    return {rid: d for (rid, _), d in zip(items, found) if d}
 
 
 def semgrep_rule_files(rules_repo: Path, subdir: str = ".") -> dict[str, str]:

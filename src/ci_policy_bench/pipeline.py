@@ -18,7 +18,7 @@ from .cwe import CweMatcher
 from .diffmap import diff_commits
 from .fixtures import build_from_recipe
 from .matching import build_fix_location
-from .model import Alert, Target
+from .model import Target
 from .provenance import (born_dates, fixture_leak, load_born_file, semgrep_rule_files,
                          semgrep_test_file, window_hashes)
 from .sarif import load_sarif, normalize_sarif
@@ -27,6 +27,7 @@ from .snapshot import checkout, index_snapshot
 from .targets import load_list, seal_holdout, select
 from .tools import make_adapter
 from .tools.base import version_matches
+from .runner import parallel_map
 from .util import (CpbError, canonical_json, git, read_json, read_jsonl, sha256_bytes, sha256_file, split_lines,
                    write_json, write_jsonl)
 
@@ -35,7 +36,9 @@ ROOT = Path(".")
 
 def _load_meta(path: Path) -> dict:
     text = Path(path).read_text(encoding="utf-8")
-    return json.loads(text) if str(path).endswith(".json") else (yaml.safe_load(text) or {})
+    data = json.loads(text) if str(path).endswith(".json") else (yaml.safe_load(text) or {})
+    # `cpb meta repos` writes {retrieved, repos: {...}}; hand-written files are flat
+    return data["repos"] if isinstance(data.get("repos"), dict) and "retrieved" in data else data
 
 
 # ---------------------------------------------------------------------------
@@ -49,6 +52,8 @@ def _select_settings(cfg: dict) -> dict:
         "holdout_from": s.get("holdout_from", "2026-01-01"),
         "dev_fraction": s.get("dev_fraction", 0.2),
         "seed": cfg["seed"],
+        **({"max_repo_kb": s["max_repo_kb"]} if s.get("max_repo_kb") else {}),
+        **({"limit": s["limit"]} if s.get("limit") else {}),
     }
 
 
@@ -127,7 +132,8 @@ def _run_id(cfg: dict, targets: list[Target], fingerprints: dict) -> str:
     Output locations and local clone paths are excluded so the same
     experiment gets the same id on any machine or checkout location.
     """
-    clean = {k: v for k, v in cfg.items() if k not in _LOCATION_KEYS and not k.startswith("_")}
+    clean = {k: v for k, v in cfg.items()
+             if k not in _LOCATION_KEYS and k not in ("parallel", "keep_snapshots") and not k.startswith("_")}
     prov = dict(clean.get("provenance") or {})
     if prov.get("rules_repos"):
         prov["rules_repos"] = sorted(prov["rules_repos"])
@@ -174,19 +180,23 @@ def stage_tools(cfg: dict) -> Path:
     if prov.get("born_file"):
         born.update(load_born_file(require_file(prov["born_file"])))
     rule_tests: dict[str, dict[str, list[str]]] = {}
+    per_repo: dict[tuple, tuple] = {}  # tools sharing one rules checkout are computed once
     for tool_id, rr in sorted((prov.get("rules_repos") or {}).items()):
         repo = Path(rr["path"])
-        files = semgrep_rule_files(repo, rr.get("subdir", "."))
-        born.setdefault(tool_id, {}).update(born_dates(repo, files))
-        rule_tests[tool_id] = {}
-        for rid, rel in files.items():
-            rule_tests[tool_id][rid] = [p.read_text(encoding="utf-8", errors="replace")
-                                        for p in semgrep_test_file(repo / rel)]
+        key = (str(repo.resolve()), rr.get("subdir", "."))
+        if key not in per_repo:
+            files = semgrep_rule_files(repo, rr.get("subdir", "."))
+            tests = {rid: [p.read_text(encoding="utf-8", errors="replace") for p in semgrep_test_file(repo / rel)]
+                     for rid, rel in files.items()}
+            per_repo[key] = (born_dates(repo, files), tests)
+        dates, tests = per_repo[key]
+        born.setdefault(tool_id, {}).update(dates)
+        rule_tests[tool_id] = tests
     known_ids = {a.id: a.rule_ids() for a in adapters}
     overrides = {a.id: a.severity_overrides() for a in adapters}
 
-    cves, alerts, runs, timing = [], [], [], []
-    for t in sorted(targets, key=lambda x: x.cve_id):
+    def one(t: Target):
+        cves_, alerts_, runs_, timing_ = [], [], [], []
         repo = Path(t.repo)
         pre_index, pre_texts = index_snapshot(repo, t.parent, languages)
         post_index, _ = index_snapshot(repo, t.fix, languages)
@@ -200,29 +210,41 @@ def stage_tools(cfg: dict) -> Path:
                 ctx = {"cve_id": t.cve_id, "role": role, "sha": sha, "language": t.language,
                        "languages": t.languages}
                 if not ad.supports(t):
-                    runs.append({"cve_id": t.cve_id, "role": role, "tool": ad.id, "status": "na", "message": ""})
+                    runs_.append({"cve_id": t.cve_id, "role": role, "tool": ad.id, "status": "na", "message": ""})
                     continue
                 sarif_path = work / "sarif" / ad.id / t.cve_id / f"{role}.sarif"
                 rr = ad.run(snap, sarif_path, ctx)
-                runs.append({"cve_id": t.cve_id, "role": role, "tool": ad.id, "status": rr.status,
-                             "message": rr.message})
-                timing.append({"cve_id": t.cve_id, "role": role, "tool": ad.id, "wall_ms": rr.wall_ms})
+                runs_.append({"cve_id": t.cve_id, "role": role, "tool": ad.id, "status": rr.status,
+                              "message": rr.message})
+                timing_.append({"cve_id": t.cve_id, "role": role, "tool": ad.id, "wall_ms": rr.wall_ms})
                 if rr.status != "ok":
                     continue
-                found = normalize_sarif(load_sarif(Path(rr.sarif_path)), ad.id, ad.fmt, snap,
+                found = normalize_sarif(load_sarif(Path(rr.sarif_path)), ad.id, ad.fmt, ad.sarif_root(snap),
                                         overrides[ad.id], known_ids[ad.id])
                 for a in found:
-                    alerts.append({"cve_id": t.cve_id, "role": role, **a.to_dict()})
+                    alerts_.append({"cve_id": t.cve_id, "role": role, **a.to_dict()})
                     if role == "pre" and ad.id in rule_tests and a.rule not in leak.get(ad.id, {}):
                         reasons = fixture_leak(rule_tests[ad.id].get(a.rule, []), t.cve_id,
                                                t.project.split("/")[-1], lw)
                         if reasons:
                             leak.setdefault(ad.id, {})[a.rule] = reasons
-        cves.append({"cve_id": t.cve_id, "project": t.project, "language": t.language,
-                     "languages": t.languages, "published": t.published, "cwes": t.cwes, "split": t.split,
-                     "fix": t.fix, "parent": t.parent,
-                     "L": L.to_dict(), "pre_index": {p: v.to_dict() for p, v in sorted(pre_index.items())},
-                     "diffs": [d.to_dict() for d in diffs], "leak": leak})
+            if not cfg.get("keep_snapshots", True):
+                shutil.rmtree(snap, ignore_errors=True)
+        cves_.append({"cve_id": t.cve_id, "project": t.project, "language": t.language,
+                      "languages": t.languages, "published": t.published, "cwes": t.cwes, "split": t.split,
+                      "fix": t.fix, "parent": t.parent,
+                      "L": L.to_dict(), "pre_index": {p: v.to_dict() for p, v in sorted(pre_index.items())},
+                      "diffs": [d.to_dict() for d in diffs], "leak": leak})
+        return cves_, alerts_, runs_, timing_
+
+    cves, alerts, runs, timing = [], [], [], []
+    # CVEs are independent; results are sorted below, so the output does not
+    # depend on `parallel` (DESIGN §10.4).
+    for c_, a_, r_, t_ in parallel_map(one, sorted(targets, key=lambda x: x.cve_id), int(cfg.get("parallel", 1))):
+        cves += c_
+        alerts += a_
+        runs += r_
+        timing += t_
 
     alerts.sort(key=lambda a: (a["cve_id"], a["role"], a["tool"], a["rule"], a["path"], a["start"], a["end"]))
     runs.sort(key=lambda r: (r["cve_id"], r["role"], r["tool"]))
