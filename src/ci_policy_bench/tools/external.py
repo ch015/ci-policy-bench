@@ -54,11 +54,10 @@ class SemgrepAdapter(ExternalTool):
             raise CpbError(f"tool {self.id}: semgrep adapter needs 'rules_root' (a rules checkout)")
         self.root = base / root
         self.dirs = list(cfg.get("rules_dirs") or ["."])
-        if self.container is not None:
-            # Without these, `semgrep --version` waits ~2 minutes for a version
-            # check that cannot succeed under --network none (seen 2026-11-30).
-            self.container.env.setdefault("SEMGREP_ENABLE_VERSION_CHECK", "0")
-            self.container.env.setdefault("SEMGREP_SEND_METRICS", "off")
+        # Without these, `semgrep --version` waits ~2 minutes in a network-off
+        # container for a version check (seen 2026-11-30); on the host it
+        # would contact Semgrep's servers.
+        self.env.update({"SEMGREP_ENABLE_VERSION_CHECK": "0", "SEMGREP_SEND_METRICS": "off"})
 
     def config_dirs(self) -> list[Path]:
         return [self.root / d if d != "." else self.root for d in self.dirs]
@@ -194,7 +193,8 @@ class CodeQLAdapter(ExternalTool):
         sha = ctx.get("sha")
         if cache is None or not sha:
             return self._exec(snapshot, out_sarif)
-        key = f"{self.cfg['language']}-{self.cfg.get('build_mode', 'none')}-{sha}"
+        where = "c" + hashlib.sha256(self.container.image.encode()).hexdigest()[:8] if self.container else "host"
+        key = f"{where}-{self.cfg['language']}-{self.cfg.get('build_mode', 'none')}-{sha}"
         host_db = cache / key
         with self._locks_guard:
             lock = self._locks.setdefault(str(host_db), threading.Lock())

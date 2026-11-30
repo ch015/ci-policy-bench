@@ -108,3 +108,21 @@ def test_run_cache_reuses_sarif_only_for_the_same_tool_fingerprint(tmp_path, fak
     assert (tmp_path / "o2.sarif").read_bytes() == (tmp_path / "o1.sarif").read_bytes()
     r3 = cached_run(ad, {"version": "1.187.1"}, snap, tmp_path / "o3.sarif", ctx, str(tmp_path / "cache"))
     assert r3.status == "fail"  # cache miss -> the tool ran again (and the fake wrote nothing)
+
+
+def test_no_container_switch_runs_on_host_with_offline_env(tmp_path, fake_semgrep, monkeypatch):
+    """CPB_NO_CONTAINER=1: same adapter on the host; the fingerprint shows no
+    container and Semgrep still gets the no-version-check environment."""
+    _rules(tmp_path)
+    monkeypatch.setenv("CPB_NO_CONTAINER", "1")
+    cfg = {"id": "s", "adapter": "semgrep", "rules_root": "rules", "binary": str(fake_semgrep),
+           "container": {"image": f"semgrep/semgrep@{DIGEST}"}}
+    ad = SemgrepAdapter(cfg, tmp_path)
+    assert ad.container is None and "container_image" not in ad.version()
+    assert ad.env["SEMGREP_ENABLE_VERSION_CHECK"] == "0"
+    snap = tmp_path / "snap"
+    snap.mkdir()
+    (snap / "a.py").write_text("eval(x)\n")
+    assert ad.run(snap, tmp_path / "o.sarif", {}).status == "ok"
+    monkeypatch.delenv("CPB_NO_CONTAINER")
+    assert SemgrepAdapter(cfg, tmp_path).container is not None

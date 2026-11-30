@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -113,7 +114,12 @@ class ExternalTool(ToolAdapter):
 
     def __init__(self, cfg: dict, base: Path):
         super().__init__(cfg, base)
-        self.container = Container.from_cfg(cfg["container"], self.id) if cfg.get("container") else None
+        # CPB_NO_CONTAINER=1 runs the same pinned tools on the host (fallback when
+        # the container runtime is unavailable). The fingerprint then has no
+        # container fields, so run ids and cache keys differ from container runs.
+        use = cfg.get("container") and os.environ.get("CPB_NO_CONTAINER") != "1"
+        self.container = Container.from_cfg(cfg["container"], self.id) if use else None
+        self.env: dict[str, str] = {}  # extra environment for the tool, host or container
 
     # -- binary location -------------------------------------------------
     def bin(self) -> str | None:
@@ -142,8 +148,10 @@ class ExternalTool(ToolAdapter):
     # -- version -----------------------------------------------------------
     def _run_raw(self, cmd: list[str], timeout: int, mounts: list[Mount] | None = None):
         if self.container is not None:
+            for k, v in self.env.items():
+                self.container.env.setdefault(k, v)
             return self.container.run(cmd, (mounts or []) + self.extra_mounts(), timeout)
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env={**os.environ, **self.env})
 
     def reported_version(self) -> str | None:
         if self.bin() is None:
