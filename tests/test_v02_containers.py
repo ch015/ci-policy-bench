@@ -147,3 +147,21 @@ def test_snapshots_never_land_inside_a_git_work_tree(tmp_path):
         assert tmp and not inside_git_worktree(root)
     finally:
         _sh.rmtree(root, ignore_errors=True)
+
+
+def test_run_cache_maps_absolute_snapshot_paths_to_the_new_root(tmp_path, fake_semgrep):
+    """Host Semgrep writes absolute paths; a cache hit in a new snapshot
+    directory must normalize to the same relative paths (2026-11-30)."""
+    from ci_policy_bench.runner import cached_run
+    from ci_policy_bench.sarif import load_sarif, normalize_sarif
+    _rules(tmp_path)
+    ad = SemgrepAdapter({"id": "s", "adapter": "semgrep", "rules_root": "rules", "binary": str(fake_semgrep)}, tmp_path)
+    paths = []
+    for i in range(2):
+        snap = tmp_path / f"snap{i}" / "head"
+        snap.mkdir(parents=True)
+        (snap / "a.py").write_text("eval(x)\n")
+        out = tmp_path / f"o{i}.sarif"
+        assert cached_run(ad, {"v": 1}, snap, out, {"sha": "d" * 40}, str(tmp_path / "cache")).status == "ok"
+        paths.append([a.path for a in normalize_sarif(load_sarif(out), "s", ad.fmt, ad.sarif_root(snap))])
+    assert paths[0] == paths[1] == ["a.py"]

@@ -140,3 +140,23 @@ def test_agreement_statistics():
     pi = {"TP-sec": 2 / 12, "FP": 7 / 12, "NB": 3 / 12}
     peg = sum(p * (1 - p) for p in pi.values()) / 2
     assert r["ac1"] == pytest.approx((5 / 6 - peg) / (1 - peg))
+
+
+def test_replay_marks_tools_for_absent_languages_not_applicable(make_repo, tmp_path, monkeypatch):
+    """A tool for a language the snapshot does not contain is `na`, not a
+    failure that drops the PR (JS CodeQL on a Python repo, 2026-11-30)."""
+    repo, s = _replay_repo(make_repo)
+    meta = tmp_path / "repos.yaml"
+    meta.write_text(yaml.safe_dump({"o/proj": {"spdx": "MIT", "local": "proj", "github_maintained": True}}))
+    monkeypatch.chdir(REPO_ROOT)
+    from ci_policy_bench.pipeline import _load_meta
+    from ci_policy_bench.replay import score_replay, stage_replay
+    cfg = _replay_cfg(tmp_path, repo, s["c3"], meta)
+    cfg["tools"].append({"id": "js-only", "adapter": "grep", "languages": ["javascript", "typescript"],
+                         "patterns": ["specs/grep-baseline/javascript.yaml"]})
+    cfg["policies"].append({"id": "js:all", "tools": ["js-only"]})
+    run = stage_replay(cfg, _load_meta(meta))
+    runs = [r for r in read_jsonl(run / "runs.jsonl") if r["tool"] == "js-only"]
+    assert runs and all(r["status"] == "na" for r in runs)
+    doc = read_json(score_replay(run))
+    assert doc["policies"]["js:all"]["n_excluded_failed"] == 0

@@ -161,7 +161,12 @@ def stage_replay(cfg: dict, meta: dict) -> Path:
         for role in ("base", "head"):
             d = snaps / p["pr"].replace("/", "__") / role
             snap = checkout(repo, p[role], d)
-            al, rr = tools.run_all(snap, d.parent / f"sarif-{role}", {"pr": p["pr"], "role": role, "sha": p[role]}, langs)
+            # Only tools for languages present in this snapshot run; others are
+            # "na". CodeQL fails, not skips, on a tree without its language
+            # (seen 2026-11-30: JS CodeQL on GitPython excluded 15 of 20 PRs).
+            present = {language_of(f) for f in list_files(repo, p[role])} & langs
+            al, rr = tools.run_all(snap, d.parent / f"sarif-{role}", {"pr": p["pr"], "role": role, "sha": p[role]},
+                                   present)
             res[role], runs = al, runs + rr
             if not keep:
                 shutil.rmtree(snap, ignore_errors=True)

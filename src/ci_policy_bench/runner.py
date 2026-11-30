@@ -42,15 +42,25 @@ def cached_run(ad: ToolAdapter, fingerprint: dict, snap: Path, out: Path, ctx: d
     key = sha256_bytes(canonical_json(fingerprint).encode())[:16]
     base = Path(cache_dir) / ad.id / key
     hit, meta = base / f"{sha}.sarif", base / f"{sha}.json"
+    roots = [str(snap.resolve()), str(snap)]
     if hit.exists() and meta.exists():
+        m = json.loads(meta.read_text())
+        text = hit.read_text(encoding="utf-8")
+        # Host tools write absolute paths under the snapshot directory, which
+        # is a fresh temporary directory each run: map the cached run's root
+        # onto this one, or every alert path would differ (2026-11-30: all
+        # head alerts became "new" in PR replay).
+        for old, cur in zip(m.get("roots") or [], roots):
+            if old != cur:
+                text = text.replace(old, cur)
         out.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(hit, out)
-        return RunResult("ok", int(json.loads(meta.read_text())["wall_ms"]), str(out), "")
+        out.write_text(text, encoding="utf-8")
+        return RunResult("ok", int(m["wall_ms"]), str(out), "")
     rr = ad.run(snap, out, ctx)
     if rr.status == "ok" and rr.sarif_path:
         base.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(rr.sarif_path, hit)
-        meta.write_text(json.dumps({"wall_ms": rr.wall_ms}))
+        meta.write_text(json.dumps({"wall_ms": rr.wall_ms, "roots": roots}))
     return rr
 
 
