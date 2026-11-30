@@ -78,9 +78,17 @@ class SemgrepAdapter(ExternalTool):
         cmd = [self.exe(), "scan"]
         for d in self._guest_config_dirs():
             cmd += ["--config", d]
-        cmd += ["--sarif", "--output", str(out_sarif), "--metrics", "off", "--disable-version-check",
-                "--no-rewrite-rule-ids", str(snapshot)]
+        cmd += ["--sarif", "--output", str(out_sarif), *self.scan_flags(), str(snapshot)]
         return [cmd]
+
+    def scan_flags(self) -> list[str]:
+        # --timeout 0 / --timeout-threshold 0: no per-rule time limit. With the
+        # defaults (5 s, 3 rules) findings in large files depended on machine
+        # load: two E1 runs on 2026-11-30 differed by 473 Semgrep alerts.
+        # The whole run is still bounded by timeout_s.
+        t = str(self.cfg.get("rule_timeout_s", 0))
+        return ["--metrics", "off", "--disable-version-check", "--no-rewrite-rule-ids",
+                "--timeout", t, "--timeout-threshold", "0" if t == "0" else "3"]
 
     def _rule_files(self):
         for d in self.config_dirs():
@@ -114,7 +122,8 @@ class SemgrepAdapter(ExternalTool):
             if fp.get("git_head") != pinned or fp.get("dirty"):
                 raise CpbError(f"tool {self.id}: rules checkout {fp} does not match rules_sha {pinned}")
         v.update({"rules_root": str(self.cfg.get("rules_root") or self.cfg.get("rules")),
-                  "rules_dirs": self.dirs, "rules": fp, "rules_sha": pinned})
+                  "rules_dirs": self.dirs, "rules": fp, "rules_sha": pinned,
+                  "scan_flags": self.scan_flags()})  # flags change results, so they key the run cache
         return v
 
     def run(self, snapshot: Path, out_sarif: Path, ctx: dict) -> RunResult:

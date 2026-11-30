@@ -165,3 +165,14 @@ def test_run_cache_maps_absolute_snapshot_paths_to_the_new_root(tmp_path, fake_s
         assert cached_run(ad, {"v": 1}, snap, out, {"sha": "d" * 40}, str(tmp_path / "cache")).status == "ok"
         paths.append([a.path for a in normalize_sarif(load_sarif(out), "s", ad.fmt, ad.sarif_root(snap))])
     assert paths[0] == paths[1] == ["a.py"]
+
+
+def test_semgrep_has_no_per_rule_timeout_and_flags_key_the_cache(tmp_path):
+    """Default per-rule timeouts made findings depend on machine load
+    (two identical E1 runs differed by 473 alerts, 2026-11-30)."""
+    _rules(tmp_path)
+    ad = SemgrepAdapter({"id": "s", "adapter": "semgrep", "rules_root": "rules"}, tmp_path)
+    cmd = ad.command(tmp_path / "snap", tmp_path / "o.sarif")[0]
+    assert cmd[cmd.index("--timeout") + 1] == "0" and cmd[cmd.index("--timeout-threshold") + 1] == "0"
+    other = SemgrepAdapter({"id": "s", "adapter": "semgrep", "rules_root": "rules", "rule_timeout_s": 5}, tmp_path)
+    assert ad.scan_flags() != other.scan_flags()
