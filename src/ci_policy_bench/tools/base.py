@@ -147,12 +147,14 @@ class ExternalTool(ToolAdapter):
         return str(host)
 
     # -- version -----------------------------------------------------------
-    def _run_raw(self, cmd: list[str], timeout: int, mounts: list[Mount] | None = None):
+    def _run_raw(self, cmd: list[str], timeout: int, mounts: list[Mount] | None = None,
+                 cwd: str | None = None):
         if self.container is not None:
             for k, v in self.env.items():
                 self.container.env.setdefault(k, v)
-            return self.container.run(cmd, (mounts or []) + self.extra_mounts(), timeout)
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env={**os.environ, **self.env})
+            return self.container.run(cmd, (mounts or []) + self.extra_mounts(), timeout, workdir=cwd)
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env={**os.environ, **self.env},
+                              cwd=cwd)
 
     def reported_version(self) -> str | None:
         if "_reported" not in self.__dict__:
@@ -191,10 +193,11 @@ class ExternalTool(ToolAdapter):
         raise NotImplementedError
 
     def _exec(self, snapshot: Path, out_sarif: Path, ok_codes=(0,), cmds_fn=None,
-              extra: list[tuple[Path, str]] | None = None) -> RunResult:
+              extra: list[tuple[Path, str]] | None = None, cwd: bool = False) -> RunResult:
         """Run the commands. `cmds_fn(snapshot, out_sarif, paths)` may replace
         `command`; `extra` lists additional read-write (host dir, guest dir)
-        mounts, and `paths` maps each host dir to the path the command uses."""
+        mounts, and `paths` maps each host dir to the path the command uses.
+        With `cwd`, commands run in the snapshot directory."""
         clear_output(out_sarif)
         if self.bin() is None:
             what = self.container.docker if self.container is not None else self.cfg.get("binary", self.binary)
@@ -205,12 +208,15 @@ class ExternalTool(ToolAdapter):
             cmds = fn(Path("/src"), Path("/out") / out_sarif.name, {h: Path(g) for h, g in extra})
             mounts = [Mount(snapshot, "/src", True), Mount(out_sarif.parent, "/out", False)]
             mounts += [Mount(h, g, False) for h, g in extra]
+            workdir = "/src" if cwd else None
         else:
+            out_sarif = out_sarif.resolve()  # commands may run in another directory
             cmds, mounts = fn(snapshot, out_sarif, {h: h for h, _ in extra}), []
+            workdir = str(snapshot) if cwd else None
         t0 = time.monotonic()
         for cmd in cmds:
             try:
-                proc = self._run_raw(cmd, self.timeout_s, mounts)
+                proc = self._run_raw(cmd, self.timeout_s, mounts, workdir)
             except subprocess.TimeoutExpired:
                 return RunResult("timeout", int((time.monotonic() - t0) * 1000), None, "timeout")
             if proc.returncode not in ok_codes:

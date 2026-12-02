@@ -1,0 +1,8 @@
+# Bandit 1.9.4 (Apache-2.0) with the SARIF formatter, installed into its own
+# virtual environment from a hash-locked requirements file.
+# Fetch: cpb fetch tool --spec specs/tools/bandit-1.9.4.yaml --dest data/tools
+name: bandit
+version: "1.9.4"
+kind: pip
+binary: bandit
+requirements: bandit-1.9.4.requirements.txt

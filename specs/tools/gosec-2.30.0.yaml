@@ -1,0 +1,21 @@
+# gosec 2.30.0 (Apache-2.0), Go security checker. Archives from the GitHub
+# release `v2.30.0` (2026-10-23); sha256 values are the release asset
+# digests, which match gosec_2.30.0_checksums.txt (checked 2026-12-02).
+# Fetch: cpb fetch tool --spec specs/tools/gosec-2.30.0.yaml --dest data/tools
+name: gosec
+version: "2.30.0"
+kind: tar.gz
+binary: gosec
+files:
+  - platform: osx-arm64
+    url: "https://github.com/securego/gosec/releases/download/v2.30.0/gosec_2.30.0_darwin_arm64.tar.gz"
+    checksum: "sha256:cac8c480673fc179798402b6d86efc12b6bcf11c18bcf377fda02cc55846dd97"
+  - platform: osx-x86_64
+    url: "https://github.com/securego/gosec/releases/download/v2.30.0/gosec_2.30.0_darwin_amd64.tar.gz"
+    checksum: "sha256:1b10b496954791f4b57448722f0cb93c0fa4aba24e9d286c0459dfde593e0898"
+  - platform: linux-arm64
+    url: "https://github.com/securego/gosec/releases/download/v2.30.0/gosec_2.30.0_linux_arm64.tar.gz"
+    checksum: "sha256:0867994920453070a5d6a713e35921a3058473e5c3bf777fdd5a2d6f95313fda"
+  - platform: linux-x86_64
+    url: "https://github.com/securego/gosec/releases/download/v2.30.0/gosec_2.30.0_linux_amd64.tar.gz"
+    checksum: "sha256:3fcce2c4e802ff4169217874602a7df355e9a37bcb6ffaa34b08f3d5f336cdfb"

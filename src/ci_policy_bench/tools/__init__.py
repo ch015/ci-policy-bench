@@ -6,7 +6,7 @@ from pathlib import Path
 
 from ..util import CpbError
 from .base import RunResult, ToolAdapter
-from .external import BanditAdapter, CodeQLAdapter, SemgrepAdapter
+from .external import BanditAdapter, CodeQLAdapter, GosecAdapter, SemgrepAdapter
 from .grep_baseline import GrepBaselineAdapter
 from .recorded import RecordedAdapter
 
@@ -16,6 +16,7 @@ ADAPTERS = {
     "semgrep": SemgrepAdapter,
     "codeql": CodeQLAdapter,
     "bandit": BanditAdapter,
+    "gosec": GosecAdapter,
 }
 
 

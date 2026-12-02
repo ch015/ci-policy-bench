@@ -1,0 +1,104 @@
+"""v0.3: Opengrep engine, gosec adapter, tool fetch."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import stat
+from pathlib import Path
+
+import pytest
+
+from ci_policy_bench.tools import make_adapter
+from ci_policy_bench.util import CpbError
+
+
+def _rules(root: Path) -> None:
+    (root / "rules" / "python").mkdir(parents=True)
+    (root / "rules" / "python" / "r.yaml").write_text(
+        "rules:\n- id: r1\n  severity: ERROR\n  languages: [python]\n  message: m\n  pattern: eval(...)\n")
+
+
+def test_opengrep_engine_drops_metrics_flag(tmp_path):
+    _rules(tmp_path)
+    sg = make_adapter({"id": "s", "adapter": "semgrep", "rules_root": "rules"}, tmp_path)
+    og = make_adapter({"id": "o", "adapter": "semgrep", "engine": "opengrep", "rules_root": "rules"}, tmp_path)
+    assert "--metrics" in sg.scan_flags() and "--metrics" not in og.scan_flags()
+    assert og.binary == "opengrep" and "--no-rewrite-rule-ids" in og.scan_flags()
+    with pytest.raises(CpbError):
+        make_adapter({"id": "x", "adapter": "semgrep", "engine": "other", "rules_root": "rules"}, tmp_path)
+
+
+
+
+
+def _script(path: Path, body: str) -> Path:
+    path.write_text("#!/bin/sh\n" + body)
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    return path
+
+
+def test_gosec_runs_in_snapshot_dir_offline(tmp_path, monkeypatch):
+    """gosec resolves ./... from its working directory and must not download modules."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    _script(bindir / "go", "echo go version go1.27.4\n")
+    log = tmp_path / "log"
+    sarif = json.dumps({"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "gosec", "rules": [
+        {"id": "G204", "properties": {"tags": ["security", "MEDIUM"]},
+         "relationships": [{"target": {"id": "78", "toolComponent": {"name": "CWE"}}}]}]}},
+        "results": [{"ruleId": "G204", "level": "warning", "locations": [{"physicalLocation": {
+            "artifactLocation": {"uri": "cmd/main.go"}, "region": {"startLine": 3}}}]}]}]})
+    fake = _script(bindir / "gosec", f"""
+if [ "$1" = "--version" ] || [ "$1" = "-version" ]; then echo "Version: 2.30.0"; exit 0; fi
+pwd > {log}; env | grep -E '^(GOPROXY|GOTOOLCHAIN|GOFLAGS)=' | sort >> {log}
+out=""; while [ $# -gt 0 ]; do [ "$1" = "-out" ] && out="$2"; shift; done
+cat > "$out" <<'J'
+{sarif}
+J
+""")
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
+    ad = make_adapter({"id": "g", "adapter": "gosec", "binary": str(fake)}, tmp_path)
+    snap = tmp_path / "snap"
+    snap.mkdir()
+    rr = ad.run(snap, tmp_path / "out" / "g.sarif", {})
+    assert rr.status == "ok", rr.message
+    text = log.read_text().split("\n")
+    assert Path(text[0]).resolve() == snap.resolve()
+    assert "GOPROXY=off" in text and "GOTOOLCHAIN=local" in text
+    from ci_policy_bench.sarif import load_sarif, normalize_sarif
+    al = normalize_sarif(load_sarif(Path(rr.sarif_path)), "g", "gosec", snap)
+    assert [(a.rule, a.path, a.cwes, a.severity) for a in al] == [("G204", "cmd/main.go", (78,), "medium")]
+
+
+def test_gosec_requires_go_toolchain(tmp_path, monkeypatch):
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    fake = _script(bindir / "gosec", "echo 'Version: 2.30.0'\n")
+    monkeypatch.setenv("PATH", str(bindir))
+    ad = make_adapter({"id": "g", "adapter": "gosec", "binary": str(fake)}, tmp_path)
+    with pytest.raises(CpbError, match="Go toolchain"):
+        ad.version()
+
+
+def test_fetch_tool_binary_verifies_checksum(tmp_path, monkeypatch):
+    from ci_policy_bench import fetch
+    payload = b"#!/bin/sh\necho 2.1.0\n"
+    good = hashlib.sha256(payload).hexdigest()
+    src = tmp_path / "src.bin"
+    src.write_bytes(payload)
+    spec = tmp_path / "t.yaml"
+    for checksum, ok in ((good, True), ("0" * 64, False)):
+        spec.write_text(f"name: og\nversion: '1'\nkind: binary\nbinary: og\nfiles:\n"
+                        f"  - platform: p\n    url: {src.as_uri()}\n    checksum: sha256:{checksum}\n")
+        dest = tmp_path / ("d-ok" if ok else "d-bad")
+        if ok:
+            exe = fetch.fetch_tool(spec, dest, "p")
+            assert exe.read_bytes() == payload and os.access(exe, os.X_OK)
+        else:
+            with pytest.raises(CpbError, match="checksum mismatch"):
+                fetch.fetch_tool(spec, dest, "p")
+            assert not (dest / "og-1" / "og").exists()
+    with pytest.raises(CpbError, match="no og build"):
+        fetch.fetch_tool(spec, tmp_path / "d2", "other")

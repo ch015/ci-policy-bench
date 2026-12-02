@@ -144,6 +144,10 @@ def _cmd_fetch(a):
         spec = yaml.safe_load(Path(a.spec).read_text(encoding="utf-8"))
         p = fetch_pinned_git(spec["url"], Path(a.dest), spec["commit"], spec.get("sparse"))
         print(f"ok {p} @ {spec['commit']}")
+    elif a.what == "tool":
+        _need(a, "spec")
+        from .fetch import fetch_tool
+        print(f"ok {fetch_tool(Path(a.spec), Path(a.dest), a.platform)}")
     elif a.what == "codeql":
         _need(a, "spec", "platform")
         print(f"ok {fetch_codeql(Path(a.spec), Path(a.dest), a.accept_codeql_terms, a.platform)}")
@@ -221,13 +225,14 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=_cmd_meta)
 
     s = sub.add_parser("fetch", help="network: datasets (checksum-verified), repos, pinned git sources, CodeQL")
-    s.add_argument("what", choices=["dataset", "repos", "git", "ghsa", "codeql"])
+    s.add_argument("what", choices=["dataset", "repos", "git", "ghsa", "codeql", "tool"])
     s.add_argument("--spec", help="spec YAML (specs/datasets/*.yaml, specs/sources/*.yaml, specs/tools/*.yaml)")
     s.add_argument("--dataset", help="repos: dataset JSONL with repo_url")
     s.add_argument("--meta", help="repos: skip repositories filtered by this repos.yaml")
     s.add_argument("--max-repo-kb", type=int, help="repos: skip repositories larger than this (GitHub size)")
     s.add_argument("--full", action="store_true", help="repos: full clone instead of blobless")
-    s.add_argument("--platform", help="codeql: bundle platform key, e.g. linux-arm64, linux64, osx64")
+    s.add_argument("--platform", help="codeql: bundle platform key, e.g. linux-arm64, linux64, osx64; "
+                        "tool: osx-arm64, osx-x86_64, linux-arm64, linux-x86_64 (default: this machine)")
     s.add_argument("--accept-codeql-terms", action="store_true",
                    help="codeql: confirm you read and accept the GitHub CodeQL Terms and Conditions")
     s.add_argument("--dest", required=True)

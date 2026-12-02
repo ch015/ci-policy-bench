@@ -1,4 +1,5 @@
-"""Adapters for installed external tools (Semgrep CE, CodeQL CLI, Bandit).
+"""Adapters for installed external tools (Semgrep CE / Opengrep, CodeQL CLI,
+Bandit, gosec).
 
 These tools are NOT bundled. CodeQL must be downloaded by the user after
 accepting the GitHub CodeQL Terms (DESIGN §4.5-3, §10.3; `cpb fetch codeql`).
@@ -12,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 import threading
 from pathlib import Path
 
@@ -49,6 +51,14 @@ class SemgrepAdapter(ExternalTool):
     fmt = "semgrep"
 
     def __init__(self, cfg: dict, base: Path):
+        # `engine: opengrep` runs the Opengrep fork with the same rules and
+        # flags, minus `--metrics` (Opengrep 2.1.0 has no such option and
+        # rejects it; it has no metrics upload, checked 2026-12-02).
+        self.engine = str(cfg.get("engine", "semgrep"))
+        if self.engine not in ("semgrep", "opengrep"):
+            raise CpbError(f"tool {cfg.get('id')}: engine must be semgrep or opengrep, got {self.engine!r}")
+        if self.engine == "opengrep":
+            self.binary = "opengrep"
         super().__init__(cfg, base)
         root = cfg.get("rules_root") or cfg.get("rules")
         if not root:
@@ -88,7 +98,8 @@ class SemgrepAdapter(ExternalTool):
         # load: two E1 runs on 2026-11-30 differed by 473 Semgrep alerts.
         # The whole run is still bounded by timeout_s.
         t = str(self.cfg.get("rule_timeout_s", 0))
-        return ["--metrics", "off", "--disable-version-check", "--no-rewrite-rule-ids",
+        metrics = ["--metrics", "off"] if self.engine == "semgrep" else []
+        return [*metrics, "--disable-version-check", "--no-rewrite-rule-ids",
                 "--timeout", t, "--timeout-threshold", "0" if t == "0" else "3"]
 
     def _rule_files(self):
@@ -123,7 +134,7 @@ class SemgrepAdapter(ExternalTool):
             if fp.get("git_head") != pinned or fp.get("dirty"):
                 raise CpbError(f"tool {self.id}: rules checkout {fp} does not match rules_sha {pinned}")
         v.update({"rules_root": str(self.cfg.get("rules_root") or self.cfg.get("rules")),
-                  "rules_dirs": self.dirs, "rules": fp, "rules_sha": pinned,
+                  "rules_dirs": self.dirs, "rules": fp, "rules_sha": pinned, "engine": self.engine,
                   "scan_flags": self.scan_flags()})  # flags change results, so they key the run cache
         return v
 
@@ -271,3 +282,40 @@ class BanditAdapter(ExternalTool):
     def run(self, snapshot: Path, out_sarif: Path, ctx: dict) -> RunResult:
         # bandit exits 1 when it reports issues
         return self._exec(snapshot, out_sarif, ok_codes=(0, 1))
+
+
+class GosecAdapter(ExternalTool):
+    """gosec on a Go module tree (`gosec -fmt sarif ./...` from the snapshot root).
+
+    gosec type-checks packages through the Go toolchain: `go` must be on PATH
+    (`cpb fetch tool --spec specs/tools/go-<v>.yaml`), or gosec finds nothing
+    and still exits 0 (seen 2026-12-02). Module downloads are switched off
+    (GOPROXY=off, GOFLAGS=-mod=mod, GOTOOLCHAIN=local): packages whose
+    dependencies are not in the local module cache are analyzed with type
+    errors, and gosec's own per-package errors are kept in the SARIF run.
+    """
+
+    binary = "gosec"
+    fmt = "gosec"
+
+    def __init__(self, cfg: dict, base: Path):
+        super().__init__(cfg, base)
+        self.env.update({"GOPROXY": "off", "GOFLAGS": "-mod=mod", "GOTOOLCHAIN": "local",
+                         "GOTELEMETRY": "off"})
+
+    def command(self, snapshot: Path, out_sarif: Path) -> list[list[str]]:
+        return [[self.exe(), "-fmt", "sarif", "-out", str(out_sarif), "-no-fail", "-quiet", "./..."]]
+
+    def version(self) -> dict:
+        v = super().version()
+        go = shutil.which("go") if self.container is None else None
+        if self.container is None and go is None:
+            raise CpbError(f"tool {self.id}: gosec needs the Go toolchain on PATH "
+                           "(cpb fetch tool --spec specs/tools/go-1.27.4.yaml)")
+        if go:
+            import subprocess
+            v["go"] = subprocess.run([go, "version"], capture_output=True, text=True).stdout.strip()
+        return v
+
+    def run(self, snapshot: Path, out_sarif: Path, ctx: dict) -> RunResult:
+        return self._exec(snapshot, out_sarif, ok_codes=(0, 1), cwd=True)

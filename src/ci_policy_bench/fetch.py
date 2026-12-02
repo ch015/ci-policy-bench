@@ -142,3 +142,87 @@ def fetch_codeql(spec_path: Path, dest: Path, accept_terms: bool, platform_key: 
         with tarfile.open(archive, "r:gz") as tf:
             tf.extractall(dest, filter="data")
     return out
+
+
+def host_platform() -> str:
+    """`osx-arm64`, `osx-x86_64`, `linux-arm64` or `linux-x86_64` for this machine."""
+    import platform
+    system = {"Darwin": "osx", "Linux": "linux"}.get(platform.system())
+    machine = {"arm64": "arm64", "aarch64": "arm64", "x86_64": "x86_64", "AMD64": "x86_64"}.get(platform.machine())
+    if not system or not machine:
+        raise CpbError(f"no prebuilt tool for {platform.system()} {platform.machine()}; pass --platform")
+    return f"{system}-{machine}"
+
+
+def _download(url: str, target: Path, checksum: str) -> Path:
+    """Download to a temporary name, verify, then move into place."""
+    if target.exists():
+        verify(target, checksum)
+        return target
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(target.suffix + ".part")
+    try:
+        with urllib.request.urlopen(url) as resp, tmp.open("wb") as fh:  # noqa: S310 (pinned URL)
+            shutil.copyfileobj(resp, fh, 1 << 20)
+        verify(tmp, checksum)
+    except OSError as exc:
+        tmp.unlink(missing_ok=True)
+        raise CpbError(f"download failed for {url}: {exc}") from exc
+    except CpbError:
+        tmp.unlink(missing_ok=True)
+        raise
+    tmp.replace(target)
+    return target
+
+
+def fetch_tool(spec_path: Path, dest: Path, platform_key: str | None = None) -> Path:
+    """Install a pinned scanner from `specs/tools/<name>-<version>.yaml`.
+
+    kinds: `binary` (one executable, sha256-checked), `tar.gz` (archive,
+    sha256-checked, executable extracted), `pip` (own virtual environment,
+    `pip install --require-hashes` from the hash-locked requirements file next
+    to the spec). Returns the path of the executable: put its directory on
+    PATH or point the tool config's `binary` at it.
+    """
+    import os
+    import subprocess
+    import sys
+    spec_path = Path(spec_path)
+    spec = yaml.safe_load(spec_path.read_text(encoding="utf-8")) or {}
+    for k in ("name", "version", "kind", "binary"):
+        if k not in spec:
+            raise CpbError(f"{spec_path}: tool spec needs '{k}'")
+    home = Path(dest) / f"{spec['name']}-{spec['version']}"
+    kind = spec["kind"]
+    if kind == "pip":
+        req = spec_path.parent / spec["requirements"]
+        exe = home / ("Scripts" if os.name == "nt" else "bin") / spec["binary"]
+        if not exe.exists():
+            subprocess.run([sys.executable, "-m", "venv", str(home)], check=True)
+            py = home / ("Scripts" if os.name == "nt" else "bin") / "python"
+            proc = subprocess.run([str(py), "-m", "pip", "install", "-q", "--require-hashes", "--no-deps",
+                                   "-r", str(req)], capture_output=True, text=True)
+            if proc.returncode != 0:
+                raise CpbError(f"pip install of {spec['name']} failed: {proc.stderr[-500:]}")
+        return exe
+    files = {f["platform"]: f for f in spec.get("files") or []}
+    key = platform_key or host_platform()
+    if key not in files:
+        raise CpbError(f"no {spec['name']} build for platform {key!r} in {spec_path}; have {sorted(files)}")
+    f = files[key]
+    exe = home / spec["binary"]
+    if kind == "binary":
+        _download(f["url"], exe, f["checksum"])
+        exe.chmod(0o755)
+        return exe
+    if kind == "tar.gz":
+        archive = _download(f["url"], home / f["url"].rsplit("/", 1)[-1], f["checksum"])
+        if not exe.exists():
+            import tarfile
+            with tarfile.open(archive, "r:gz") as tf:
+                tf.extractall(home, filter="data")
+        if not exe.exists():
+            raise CpbError(f"{archive.name} has no {spec['binary']} at its top level")
+        exe.chmod(0o755)
+        return exe
+    raise CpbError(f"{spec_path}: unknown tool kind {kind!r} (binary, tar.gz, pip)")
