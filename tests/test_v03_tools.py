@@ -116,3 +116,17 @@ def test_fetch_tool_binary_verifies_checksum(tmp_path, monkeypatch):
             assert not (dest / "og-1" / "og").exists()
     with pytest.raises(CpbError, match="no og build"):
         fetch.fetch_tool(spec, tmp_path / "d2", "other")
+
+
+def test_presample_max_per_project():
+    """v0.3 full E1: `--max-per-project 0` keeps every eligible CVE of a project."""
+    from ci_policy_bench.targets import presample
+    rows = [{"cve_id": f"CVE-2024-{i:04d}", "repo_url": f"https://github.com/o/{p}", "fix_commit": "a" * 40,
+             "cwes": [79], "published": "2024-01-01", "project": f"o/{p}", "ecosystems": ["npm"]}
+            for i, p in enumerate(["x", "x", "x", "y"])]
+    one, _ = presample(rows, {79}, "2026-01-01", 100, 1)
+    assert sorted(r["project"] for r in one) == ["o/x", "o/y"]
+    two, _ = presample(rows, {79}, "2026-01-01", 100, 1, max_per_project=2)
+    assert sorted(r["project"] for r in two) == ["o/x", "o/x", "o/y"]
+    every, counts = presample(rows, {79}, "2026-01-01", 100, 1, max_per_project=0)
+    assert len(every) == 4 and counts["drawn[npm]"] == 4

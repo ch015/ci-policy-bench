@@ -93,7 +93,8 @@ def _cmd_sample(a):
     from .targets import load_list, presample
     from .util import write_json
     rows = read_jsonl(Path(a.dataset))
-    out, counts = presample(rows, load_list(Path(a.applicable), "cwes"), a.before, a.per_group, a.seed)
+    out, counts = presample(rows, load_list(Path(a.applicable), "cwes"), a.before, a.per_group, a.seed,
+                            max_per_project=a.max_per_project)
     write_jsonl(Path(a.out), out)
     write_json(Path(a.out).with_suffix(".counts.json"), counts)
     print(f"wrote {len(out)} rows to {a.out}: {counts}")
@@ -216,6 +217,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--seed", type=int, required=True)
     s.add_argument("--before", default="2026-01-01", help="holdout cut-off: keep CVEs published before this")
     s.add_argument("--applicable", default="specs/cwe/sast-applicable.yaml")
+    s.add_argument("--max-per-project", type=int, default=1,
+                   help="at most this many CVEs per project (0 = no cap; default 1)")
     s.set_defaults(fn=_cmd_sample)
 
     s = sub.add_parser("meta", help="network: repository metadata from the GitHub API (GITHUB_TOKEN)")

@@ -279,13 +279,15 @@ def select(rows: list[dict], repos_meta: dict, repo_root: Path, cfg: dict) -> tu
 # --------------------------------------------------------------------------
 
 def presample(rows: list[dict], applicable: set[int], before: str, per_group: int, seed: int,
-              group_key: str = "ecosystems") -> tuple[list[dict], dict]:
+              group_key: str = "ecosystems", max_per_project: int = 1) -> tuple[list[dict], dict]:
     """Draw up to `per_group` CVEs per group (e.g. ecosystem) from metadata alone.
 
     Applies the filters that need no clone, in the order `select` uses
     (publication date, holdout cut-off, single fix commit, SAST-applicable
-    CWE) and then a seeded uniform draw per group, at most one CVE per
-    project so that one repository cannot dominate the sample. The full
+    CWE) and then a seeded uniform draw per group, at most
+    `max_per_project` CVEs per project (default 1) so that one repository
+    cannot dominate the sample; 0 means no cap (v0.3 full E1: every eligible
+    CVE, clustering handled by the project-cluster bootstrap). The full
     `select` filters still run on the drawn rows after cloning. Counts are
     returned for the data card.
     """
@@ -322,15 +324,15 @@ def presample(rows: list[dict], applicable: set[int], before: str, per_group: in
     out: list[dict] = []
     for g, items in sorted(pool.items()):
         counts[f"eligible[{g}]"] = len(items)
-        seen: set[str] = set()
+        seen: dict[str, int] = {}
         taken = 0
         for _, cve in sorted(items):
             proj = by_cve[cve][0]["project"].lower()
-            if proj in seen:
+            if max_per_project and seen.get(proj, 0) >= max_per_project:
                 continue
             if taken >= per_group:
                 break
-            seen.add(proj)
+            seen[proj] = seen.get(proj, 0) + 1
             out.append(by_cve[cve][0])
             taken += 1
         counts[f"drawn[{g}]"] = taken
