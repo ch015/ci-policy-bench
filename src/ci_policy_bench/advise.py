@@ -306,8 +306,12 @@ class Scanner:
         rr = cached_run(ad, self.fp[ad.id], snap, out, ctx, str(self.cache / "runs") if use_cache else None)
         alerts = []
         if rr.status == "ok":
-            alerts = normalize_sarif(load_sarif(Path(rr.sarif_path)), ad.id, ad.fmt, ad.sarif_root(snap),
-                                     self.over[ad.id], self.known[ad.id])
+            try:
+                alerts = normalize_sarif(load_sarif(Path(rr.sarif_path)), ad.id, ad.fmt, ad.sarif_root(snap),
+                                         self.over[ad.id], self.known[ad.id])
+            except CpbError as exc:  # unreadable SARIF: that scanner failed on this snapshot
+                from .tools.base import RunResult
+                rr = RunResult("fail", rr.wall_ms, None, str(exc)[:300])
         return rr, alerts
 
 

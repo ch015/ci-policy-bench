@@ -225,3 +225,42 @@ def test_toolset_repeats_for_benchmark_and_replay(tmp_path, monkeypatch):
     assert runs[0]["repeat"] == 3 and runs[0]["unstable"] == 0 and runs[0]["status"] == "ok"
     once, _ = ToolSet({"tools": [dict(cfg["tools"][0], repeat=1)]}).run_all(snap, tmp_path / "s1", {"sha": "x"})
     assert alerts == once and len(list((tmp_path / "sarif").glob("g.r*.sarif"))) == 3
+
+
+def test_bandit_uses_json_and_survives_a_crashing_formatter(tmp_path):
+    """Bandit 1.9.4's SARIF formatter crashed (empty file, exit 1 = 'issues
+    found'); v0.3 runs the JSON formatter and converts it."""
+    import sys
+    fake = tmp_path / "bandit"
+    out_json = json.dumps({"errors": [], "results": [{
+        "filename": "{SNAP}/pkg/a.py", "test_id": "B602", "test_name": "subprocess_popen_with_shell_equals_true",
+        "issue_severity": "HIGH", "issue_confidence": "HIGH", "issue_cwe": {"id": 78},
+        "issue_text": "t", "line_number": 3, "line_range": [3, 4]}]})
+    fake.write_text(f"""#!{sys.executable}
+import sys
+a = sys.argv[1:]
+if "--version" in a: print("bandit 1.9.4"); sys.exit(0)
+fmt, out, snap = a[a.index("-f") + 1], a[a.index("-o") + 1], a[a.index("-r") + 1]
+if fmt == "sarif":
+    open(out, "w").close(); sys.exit(1)   # the crashed formatter
+open(out, "w").write({out_json!r}.replace("{{SNAP}}", snap)); sys.exit(1)
+""")
+    fake.chmod(0o755)
+    ad = make_adapter({"id": "b", "adapter": "bandit", "binary": str(fake)}, tmp_path)
+    snap = tmp_path / "snap"
+    (snap / "pkg").mkdir(parents=True)
+    rr = ad.run(snap, tmp_path / "o" / "b.sarif", {})
+    assert rr.status == "ok", rr.message
+    from ci_policy_bench.sarif import load_sarif, normalize_sarif
+    al = normalize_sarif(load_sarif(Path(rr.sarif_path)), "b", "bandit", snap)
+    assert [(a.rule, a.path, a.start, a.end, a.cwes, a.severity, a.confidence) for a in al] == \
+        [("B602", "pkg/a.py", 3, 4, (78,), "high", "high")]
+
+
+def test_empty_or_invalid_sarif_is_a_tool_failure(tmp_path, fake_semgrep, monkeypatch):
+    from ci_policy_bench.tools.base import valid_sarif
+    (tmp_path / "e.sarif").write_text("")
+    (tmp_path / "x.sarif").write_text("{\"version\": 1}")
+    (tmp_path / "ok.sarif").write_text("{\"runs\": []}")
+    assert not valid_sarif(tmp_path / "e.sarif") and not valid_sarif(tmp_path / "x.sarif")
+    assert valid_sarif(tmp_path / "ok.sarif")

@@ -73,7 +73,8 @@ def test_external_commands_and_missing_binary(tmp_path):
     create, analyze = cq.command(Path("/snap"), Path("/w/pre.sarif"))
     assert "--build-mode=none" in create and "--format=sarif-latest" in analyze
     bd = BanditAdapter({"id": "b", "adapter": "bandit"}, tmp_path)
-    assert bd.command(Path("/snap"), Path("/o"))[0][1:] == ["-r", "/snap", "-f", "sarif", "-o", "/o"]
+    # v0.3: JSON formatter, converted to SARIF (the SARIF formatter crashed on real code)
+    assert bd.command(Path("/snap"), Path("/o.sarif"))[0][1:] == ["-r", "/snap", "-f", "json", "-o", "/o.bandit.json"]
     with pytest.raises(CpbError):
         make_adapter({"id": "x", "adapter": "nope"}, tmp_path)
     with pytest.raises(CpbError):

@@ -146,8 +146,12 @@ class ToolSet:
                 if rr.status != "ok":
                     status, message = rr.status, rr.message
                     break
-                per_rep.append(normalize_sarif(load_sarif(Path(rr.sarif_path)), ad.id, ad.fmt, ad.sarif_root(snap),
-                                               self.overrides[ad.id], self.known[ad.id]))
+                try:
+                    per_rep.append(normalize_sarif(load_sarif(Path(rr.sarif_path)), ad.id, ad.fmt,
+                                                   ad.sarif_root(snap), self.overrides[ad.id], self.known[ad.id]))
+                except CpbError as exc:  # one unreadable SARIF fails that tool, not the run
+                    status, message = "fail", str(exc)[:500]
+                    break
             # wall_ms of a repeated tool is the mean over its runs (time of one CI run)
             runs.append({**ctx, "tool": ad.id, "status": status, "message": message, "wall_ms": wall // max(1, k),
                          "cached": cached, **({"repeat": k, "unstable": _unstable(per_rep)} if k > 1 else {})})

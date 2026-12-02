@@ -92,6 +92,15 @@ class ToolAdapter:
         return snapshot
 
 
+def valid_sarif(path: Path) -> bool:
+    import json
+    try:
+        doc = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(doc, dict) and isinstance(doc.get("runs"), list)
+
+
 def clear_output(out_sarif: Path) -> None:
     """Remove outputs of an earlier run before running again (review M-03)."""
     if out_sarif.exists():
@@ -193,7 +202,8 @@ class ExternalTool(ToolAdapter):
         raise NotImplementedError
 
     def _exec(self, snapshot: Path, out_sarif: Path, ok_codes=(0,), cmds_fn=None,
-              extra: list[tuple[Path, str]] | None = None, cwd: bool = False) -> RunResult:
+              extra: list[tuple[Path, str]] | None = None, cwd: bool = False,
+              sarif_check: bool = True) -> RunResult:
         """Run the commands. `cmds_fn(snapshot, out_sarif, paths)` may replace
         `command`; `extra` lists additional read-write (host dir, guest dir)
         mounts, and `paths` maps each host dir to the path the command uses.
@@ -223,6 +233,9 @@ class ExternalTool(ToolAdapter):
                 tail = (proc.stderr or proc.stdout or "")[-500:]
                 return RunResult("fail", int((time.monotonic() - t0) * 1000), None, tail)
         ms = int((time.monotonic() - t0) * 1000)
-        if not out_sarif.exists():
+        if not out_sarif.exists() or (sarif_check and out_sarif.stat().st_size == 0):
             return RunResult("fail", ms, None, "no SARIF written")
+        if sarif_check and not valid_sarif(out_sarif):
+            # an exit code that also means "findings" (Bandit) can hide a crashed formatter
+            return RunResult("fail", ms, None, "invalid SARIF written")
         return RunResult("ok", ms, str(out_sarif))

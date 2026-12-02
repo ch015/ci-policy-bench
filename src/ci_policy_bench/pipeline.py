@@ -229,8 +229,12 @@ def stage_tools(cfg: dict) -> Path:
                     if rr.status != "ok":
                         status, message = rr.status, rr.message
                         break
-                    per_rep.append(normalize_sarif(load_sarif(Path(rr.sarif_path)), ad.id, ad.fmt,
-                                                   ad.sarif_root(snap), overrides[ad.id], known_ids[ad.id]))
+                    try:
+                        per_rep.append(normalize_sarif(load_sarif(Path(rr.sarif_path)), ad.id, ad.fmt,
+                                                       ad.sarif_root(snap), overrides[ad.id], known_ids[ad.id]))
+                    except CpbError as exc:  # one unreadable SARIF fails that tool, not the run
+                        status, message = "fail", str(exc)[:500]
+                        break
                 runs_.append({"cve_id": t.cve_id, "role": role, "tool": ad.id, "status": status,
                               "message": message})
                 if status != "ok":

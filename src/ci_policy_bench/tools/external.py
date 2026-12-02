@@ -290,17 +290,63 @@ def drop_codeql_dbs(adapters: list, sha: str) -> int:
 
 
 class BanditAdapter(ExternalTool):
-    """Bandit (needs the SARIF formatter extra: bandit[sarif])."""
+    """Bandit, run with its JSON formatter and converted to SARIF here.
+
+    Bandit 1.9.4's SARIF formatter crashed on rohe/pysaml2 at 78261b9a
+    (IndexError while cutting a code snippet), wrote an empty file and
+    exited 1, which is also its "issues found" code (seen 2026-12-02). The
+    JSON formatter wrote all 2,485 results for the same tree. Conversion
+    keeps what the SARIF formatter carried: rule = test id, CWE, severity
+    and confidence, file and line range.
+    """
 
     binary = "bandit"
     fmt = "bandit"
 
     def command(self, snapshot: Path, out_sarif: Path) -> list[list[str]]:
-        return [[self.exe(), "-r", str(snapshot), "-f", "sarif", "-o", str(out_sarif)]]
+        return [[self.exe(), "-r", str(snapshot), "-f", "json", "-o", str(out_sarif.with_suffix(".bandit.json"))]]
 
     def run(self, snapshot: Path, out_sarif: Path, ctx: dict) -> RunResult:
-        # bandit exits 1 when it reports issues
-        return self._exec(snapshot, out_sarif, ok_codes=(0, 1))
+        raw = out_sarif.with_suffix(".bandit.json")
+        if raw.exists():
+            raw.unlink()
+
+        def cmds(snap, out, _paths):
+            return self.command(snap, out)
+
+        rr = self._exec(snapshot, out_sarif, ok_codes=(0, 1), cmds_fn=cmds, sarif_check=False)
+        host_raw = raw if self.container is None else out_sarif.parent / raw.name
+        if rr.status == "fail" and rr.message == "no SARIF written" and host_raw.exists():
+            try:
+                bandit_json_to_sarif(host_raw, out_sarif)
+            except (OSError, ValueError, KeyError) as exc:
+                return RunResult("fail", rr.wall_ms, None, f"unreadable bandit JSON: {exc}")
+            return RunResult("ok", rr.wall_ms, str(out_sarif))
+        return rr
+
+
+def bandit_json_to_sarif(raw: Path, out: Path) -> None:
+    import json
+    data = json.loads(Path(raw).read_text(encoding="utf-8"))
+    rules: dict[str, dict] = {}
+    results = []
+    for r in data.get("results", []):
+        tid = r["test_id"]
+        cwe = (r.get("issue_cwe") or {}).get("id")
+        rules.setdefault(tid, {"id": tid, "name": r.get("test_name"), "properties": {
+            "tags": ["security"] + ([f"external/cwe/cwe-{cwe}"] if cwe else [])}})
+        lines = r.get("line_range") or [r["line_number"]]
+        results.append({"ruleId": tid, "level": {"HIGH": "error", "MEDIUM": "warning"}.get(r.get("issue_severity"), "note"),
+                        "message": {"text": r.get("issue_text", "")},
+                        "properties": {"issue_severity": r.get("issue_severity"),
+                                       "issue_confidence": r.get("issue_confidence")},
+                        "locations": [{"physicalLocation": {"artifactLocation": {"uri": r["filename"]},
+                                                            "region": {"startLine": int(r["line_number"]),
+                                                                       "endLine": int(max(lines))}}}]})
+    doc = {"version": "2.1.0", "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+           "runs": [{"tool": {"driver": {"name": "Bandit", "rules": sorted(rules.values(), key=lambda x: x["id"])}},
+                     "results": results}]}
+    Path(out).write_text(json.dumps(doc), encoding="utf-8")
 
 
 class GosecAdapter(ExternalTool):
