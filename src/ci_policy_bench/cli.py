@@ -208,6 +208,18 @@ def _cmd_advise(a):
     return code
 
 
+def _cmd_bench_summary(a):
+    from .benchsum import build
+    e2 = {}
+    for item in a.e2 or []:
+        lang, _, path = item.partition("=")
+        if not path:
+            raise CpbError(f"--e2 expects LANG=RUN_DIR, got {item!r}")
+        e2[lang] = Path(path)
+    doc = build(Path(a.e1) if a.e1 else None, e2, Path(a.out))
+    print(f"wrote {a.out}: e1 {'yes' if doc['e1'] else 'no'}, e2 {sorted(doc['e2'])}")
+
+
 def _cmd_fixtures(a):
     from .fixtures import build_from_recipe
     out = build_from_recipe(Path(a.recipe), Path(a.out))
@@ -347,6 +359,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--key", help="import: key.jsonl written by sample")
     s.add_argument("--rater", help="import: pseudonymous rater id")
     s.set_defaults(fn=_cmd_triage)
+
+    s = sub.add_parser("bench-summary", help="write the benchmark summary that `cpb advise` ships")
+    s.add_argument("--e1", help="scored E1 recall run directory")
+    s.add_argument("--e2", action="append", metavar="LANG=RUN_DIR", help="scored E2 benchmark run (repeatable)")
+    s.add_argument("--out", default="src/ci_policy_bench/resources/benchmark-summary.json")
+    s.set_defaults(fn=_cmd_bench_summary)
 
     s = sub.add_parser("fixtures", help="build synthetic git repositories from a recipe")
     s.add_argument("action", choices=["build"])

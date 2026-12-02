@@ -241,6 +241,8 @@ def candidate_policies(tool_ids: list[str]) -> list[dict]:
                {"id": "codeql:security-extended:high", "tools": ce, "severity_min": "high"}]
     if "semgrep" in tool_ids and ce:
         ps.append({"id": "semgrep+codeql-ext", "union": ["semgrep:all", "codeql:security-extended"]})
+    if "opengrep" in tool_ids and ce:
+        ps.append({"id": "opengrep+codeql-ext", "union": ["opengrep:all", "codeql:security-extended"]})
     if "semgrep" in tool_ids and "bandit" in tool_ids:
         ps.append({"id": "semgrep+bandit", "union": ["semgrep:all", "bandit:all"]})
     if "opengrep" in tool_ids and "bandit" in tool_ids:

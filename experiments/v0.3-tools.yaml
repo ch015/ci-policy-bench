@@ -86,3 +86,5 @@ policies:
   - {id: codeql:security-extended:high, tools: [codeql-extended-py, codeql-extended-js], severity_min: high}
   - {id: semgrep+codeql-ext, union: [semgrep:all, codeql:security-extended]}
   - {id: semgrep+bandit, union: [semgrep:all, bandit:all]}
+  - {id: opengrep+bandit, union: [opengrep:all, bandit:all]}
+  - {id: opengrep+codeql-ext, union: [opengrep:all, codeql:security-extended]}
