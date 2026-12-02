@@ -28,7 +28,7 @@ from .targets import load_list, seal_holdout, select
 from .tools import make_adapter
 from .tools.base import version_matches
 from .tools.external import drop_codeql_dbs
-from .runner import cached_run, code_fingerprint, parallel_map, repo_dirty
+from .runner import cached_run, code_fingerprint, majority, parallel_map, repeats, repo_dirty
 from .util import (CpbError, canonical_json, git, read_json, read_jsonl, sha256_bytes, sha256_file, split_lines,
                    write_json, write_jsonl)
 
@@ -144,30 +144,6 @@ def _run_id(cfg: dict, targets: list[Target], fingerprints: dict) -> str:
     h = sha256_bytes((canonical_json(clean) + canonical_json(tgt) + canonical_json(fingerprints)
                       + __version__ + code_fingerprint()).encode())
     return f"{cfg['name']}-{h[:12]}"
-
-
-def repeats(ad) -> int:
-    """Runs per snapshot for a tool (`repeat:` in the tool config, default 1).
-
-    Semgrep CE 1.187.0 was not deterministic even with per-rule timeouts off
-    (DESIGN §9.5: 13 of ~6,100 E1 alerts differed between two runs), so v0.3
-    runs the Semgrep-engine tools 3 times and reports the majority (DESIGN §10.4).
-    """
-    k = int(ad.cfg.get("repeat", 1))
-    if k < 1 or k % 2 == 0:
-        raise CpbError(f"tool {ad.id}: repeat must be an odd number >= 1 (majority rule), got {k}")
-    return k
-
-
-def majority(per_rep: list[list]) -> list:
-    """Alerts present in more than half of the runs (all of them when k = 1)."""
-    if len(per_rep) == 1:
-        return per_rep[0]
-    seen: dict = {}
-    for al in per_rep:
-        for a in set(al):
-            seen[a] = seen.get(a, 0) + 1
-    return sorted((a for a, n in seen.items() if 2 * n > len(per_rep)), key=lambda a: a.key())
 
 
 def _l_windows(texts: dict[str, str], L) -> set[str]:

@@ -136,14 +136,57 @@ class ToolSet:
             if languages is not None and langs is not None and not (langs & languages):
                 runs.append({**ctx, "tool": ad.id, "status": "na", "message": "", "wall_ms": 0, "cached": False})
                 continue
-            rr = cached_run(ad, self.fingerprints[ad.id], snap, sarif_dir / f"{ad.id}.sarif", ctx, self.cache_dir)
-            runs.append({**ctx, "tool": ad.id, "status": rr.status, "message": rr.message, "wall_ms": rr.wall_ms,
-                         "cached": rr.cached})
-            if rr.status != "ok":
+            k = repeats(ad)
+            per_rep, wall, cached, status, message = [], 0, True, "ok", ""
+            for i in range(k):
+                name = f"{ad.id}.sarif" if k == 1 else f"{ad.id}.r{i}.sarif"
+                fp = self.fingerprints[ad.id] if k == 1 else {**self.fingerprints[ad.id], "rep": i}
+                rr = cached_run(ad, fp, snap, sarif_dir / name, {**ctx, "rep": i}, self.cache_dir)
+                wall, cached = wall + rr.wall_ms, cached and rr.cached
+                if rr.status != "ok":
+                    status, message = rr.status, rr.message
+                    break
+                per_rep.append(normalize_sarif(load_sarif(Path(rr.sarif_path)), ad.id, ad.fmt, ad.sarif_root(snap),
+                                               self.overrides[ad.id], self.known[ad.id]))
+            # wall_ms of a repeated tool is the mean over its runs (time of one CI run)
+            runs.append({**ctx, "tool": ad.id, "status": status, "message": message, "wall_ms": wall // max(1, k),
+                         "cached": cached, **({"repeat": k, "unstable": _unstable(per_rep)} if k > 1 else {})})
+            if status != "ok":
                 continue
-            alerts += normalize_sarif(load_sarif(Path(rr.sarif_path)), ad.id, ad.fmt, ad.sarif_root(snap),
-                                      self.overrides[ad.id], self.known[ad.id])
+            alerts += majority(per_rep)
         return alerts, runs
+
+
+def repeats(ad) -> int:
+    """Runs per snapshot for a tool (`repeat:` in the tool config, default 1).
+
+    Semgrep CE 1.187.0 was not deterministic even with per-rule timeouts off
+    (DESIGN §9.5: 13 of ~6,100 E1 alerts differed between two runs), so v0.3
+    runs the Semgrep-engine tools 3 times and reports the majority (DESIGN §10.4).
+    """
+    k = int(ad.cfg.get("repeat", 1))
+    if k < 1 or k % 2 == 0:
+        raise CpbError(f"tool {ad.id}: repeat must be an odd number >= 1 (majority rule), got {k}")
+    return k
+
+
+def majority(per_rep: list[list]) -> list:
+    """Alerts present in more than half of the runs (all of them when k = 1)."""
+    if len(per_rep) == 1:
+        return per_rep[0]
+    seen: dict = {}
+    for al in per_rep:
+        for a in set(al):
+            seen[a] = seen.get(a, 0) + 1
+    return sorted((a for a, n in seen.items() if 2 * n > len(per_rep)), key=lambda a: a.key())
+
+
+def _unstable(per_rep: list[list]) -> int:
+    """Alerts not found in every run."""
+    if len(per_rep) < 2:
+        return 0
+    sets = [set(x) for x in per_rep]
+    return len(set().union(*sets) - set.intersection(*sets))
 
 
 def parallel_map(fn, items: list, workers: int, label: str | None = None) -> list:

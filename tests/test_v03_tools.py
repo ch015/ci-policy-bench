@@ -12,7 +12,7 @@ import pytest
 
 from ci_policy_bench import runner
 from ci_policy_bench.model import Alert
-from ci_policy_bench.pipeline import majority, repeats
+from ci_policy_bench.runner import majority, repeats
 from ci_policy_bench.tools import make_adapter
 from ci_policy_bench.util import CpbError
 
@@ -209,3 +209,19 @@ def test_triage_pool_from_recall_run_holds_v_plus_residuals(tmp_path, monkeypatc
     assert all(r["claimed_weakness"] and not r["label"] for r in rows)
     keys = read_jsonl(tmp_path / "t" / "key.jsonl")
     assert {k["pool"] for k in keys} == {"recall"}
+
+
+def test_toolset_repeats_for_benchmark_and_replay(tmp_path, monkeypatch):
+    """E2/E3 (runner.ToolSet) apply the same repeat/majority rule as E1."""
+    from ci_policy_bench.runner import ToolSet
+    from tests.conftest import REPO_ROOT
+    monkeypatch.chdir(REPO_ROOT)
+    snap = tmp_path / "snap"
+    snap.mkdir()
+    (snap / "a.py").write_text("import pickle\npickle.loads(x)\n")
+    cfg = {"tools": [{"id": "g", "adapter": "grep", "patterns": ["specs/grep-baseline/python.yaml"], "repeat": 3}]}
+    ts = ToolSet(cfg)
+    alerts, runs = ts.run_all(snap, tmp_path / "sarif", {"sha": "x"})
+    assert runs[0]["repeat"] == 3 and runs[0]["unstable"] == 0 and runs[0]["status"] == "ok"
+    once, _ = ToolSet({"tools": [dict(cfg["tools"][0], repeat=1)]}).run_all(snap, tmp_path / "s1", {"sha": "x"})
+    assert alerts == once and len(list((tmp_path / "sarif").glob("g.r*.sarif"))) == 3
