@@ -113,6 +113,10 @@ def test_advise_end_to_end_with_fake_scanner(tmp_path, repo, fake_semgrep, monke
         assert (out / f).exists(), f
     wf = (out / "configs" / "github-actions.yml").read_text()
     assert "--baseline-commit ${{ github.event.pull_request.base.sha }}" in wf and "sha256sum -c" in wf
+    import yaml
+    jobs = yaml.safe_load(wf)["jobs"]
+    steps = next(iter(jobs.values()))["steps"]
+    assert steps[0]["uses"].startswith("actions/checkout@") and len(steps[0]["uses"].split("@")[1]) == 40
     html = (out / "advise.html").read_text()
     assert "<script" not in html and "http" not in html.split("</style>")[0]
     sarif = json.loads((out / "new-alerts.sarif").read_text())
@@ -200,3 +204,20 @@ def test_auto_mode_uses_recent_history(tmp_path, make_repo):
     mode, pts = landing_points(path, "HEAD", Options(repo=path, prs=3))
     assert mode == "first_parent" and len(pts) == 3
     assert all(len(git(path, "rev-list", "--parents", "-n", "1", h).split()) == 2 for _, h in pts)
+
+
+def test_generated_codeql_and_gosec_configs_parse():
+    import yaml
+    from ci_policy_bench.advise_render import codeql_workflow, github_actions
+    doc = {"cpb_version": "t", "languages": {"go": {"selected": True}, "python": {"selected": True}},
+           "policies": candidate_policies(["gosec", "codeql-default-python", "codeql-extended-python",
+                                           "codeql-extended-go", "codeql-default-go"]),
+           "recommendation": {"blocking": "gosec:high", "report_only": "codeql:security-extended:high"}}
+    wf = yaml.safe_load(github_actions(doc))
+    steps = wf["jobs"]["block-gosec-high"]["steps"]
+    assert any("gosec -severity high ./..." in (s.get("run") or "") for s in steps)
+    cq = yaml.safe_load(codeql_workflow(doc, "codeql:security-extended:high", False))
+    inc = cq["jobs"]["analyze"]["strategy"]["matrix"]["include"]
+    assert {"language": "go", "build-mode": "autobuild"} in inc and {"language": "python", "build-mode": "none"} in inc
+    init = next(s for s in cq["jobs"]["analyze"]["steps"] if "codeql-action/init" in s.get("uses", ""))
+    assert init["with"]["queries"] == "security-extended"
