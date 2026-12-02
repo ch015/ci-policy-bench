@@ -29,6 +29,7 @@ CodeQL --no-download).
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import statistics
 import tempfile
@@ -219,8 +220,11 @@ def tool_configs(found: dict, langs: list[str], rules: Path | None, wanted: list
                 pack = CODEQL_PACK[cl]
                 lang_ids = [lg for lg in langs if CODEQL_LANG.get(lg) == cl]
                 for suite, sid in (("code-scanning", "default"), ("security-extended", "extended")):
+                    # CodeQL 2.27.6: "Go does not support the none build mode" (seen 2026-12-02),
+                    # so Go is extracted with autobuild (`go build`), module downloads off.
                     cfgs.append({"id": f"codeql-{sid}-{cl}", "adapter": "codeql", "binary": f.path,
                                  "language": cl, "languages": lang_ids,
+                                 "build_mode": "autobuild" if cl == "go" else "none",
                                  "suite": f"{pack}:codeql-suites/{cl}-{suite}.qls",
                                  "db_cache": str(cache / "codeql-db"), "ram_mb": 4096, "timeout_s": 3600})
     return cfgs, notes
@@ -539,7 +543,12 @@ def advise(opts: Options, log=print) -> tuple[Path, int]:
     if not cfgs:
         raise CpbError("no scanner available for " + ", ".join(sel) + ": " + "; ".join(notes) +
                        ". Run `cpb setup` first")
-    import os
+    if "go" in sel:
+        # gosec and CodeQL's Go autobuild call the Go toolchain: never download
+        # modules or toolchains; packages whose dependencies are not in the local
+        # module cache are analyzed with type errors (gosec) or fail (CodeQL).
+        for k, v in (("GOPROXY", "off"), ("GOTOOLCHAIN", "local"), ("GOFLAGS", "-mod=mod"), ("GOTELEMETRY", "off")):
+            os.environ.setdefault(k, v)
     gobin = toolchain.go_bin_dir(home)
     if gobin and str(gobin) not in os.environ.get("PATH", ""):
         os.environ["PATH"] = f"{gobin}{os.pathsep}{os.environ.get('PATH', '')}"

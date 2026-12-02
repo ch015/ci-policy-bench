@@ -68,6 +68,9 @@ def summary_lines(doc: dict) -> list[str]:
     else:
         out.append("**No candidate policy meets the limits** (exit code 3). Consider report-only mode below, a "
                    "higher --max-block-rate, or more PRs (--prs) for a tighter estimate.")
+    if all(r["detection"]["recall_loc_weighted"] is None for r in _rows(doc)):
+        out.append("No benchmark recall is available for these languages or policies, so candidates within the "
+                   "limits are ranked by block rate, then scan time.")
     if rec["report_only"]:
         r = next(x for x in _rows(doc) if x["policy"] == rec["report_only"])
         out.append(f"**Also run `{rec['report_only']}` without blocking** (annotations / SARIF upload): it has "
@@ -83,7 +86,9 @@ def render_md(doc: dict, bench: dict) -> str:
           f"- Languages (share of source bytes): " + ", ".join(f"{lg} {100 * v['share']:.0f}% ({v['files']} files)"
                                                                for lg, v in langs.items()),
           f"- PRs replayed: {len(doc['prs'])} {'merge commits' if doc['mode'] == 'merges' else 'first-parent commits'}"
-          f" on `{doc['branch']}` (newest first: `{doc['prs'][0]['head'][:12]}` … `{doc['prs'][-1]['head'][:12]}`)",
+          f" on `{doc['branch']}` (newest first: `{doc['prs'][0]['head'][:12]}` … `{doc['prs'][-1]['head'][:12]}`); "
+          f"{sum(1 for p in doc['prs'] if p['changed_files'])} of them changed target-language files "
+          "(the others cannot block and were not scanned)",
           "- Scanners: " + ", ".join(f"`{t['id']}` {t['version'] or '?'}" +
                                      ("" if t["matches_benchmark"] else f" (benchmark ran {t['benchmark_version']})")
                                      for t in doc["tools"])]
