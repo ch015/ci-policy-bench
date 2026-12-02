@@ -16,6 +16,8 @@
 #   CPB_NO_CONTAINER=1 cpb run experiments/v0.3-recall.yaml
 # Long run: stop it at any time and run the same command again; finished
 # tool runs come from the run cache (tool_cache).
+# v0.3 status: stopped by the owner after 133 of 299 CVEs (2026-12-03); no
+# scores were written (results are written only after every target finishes).
 name: v0.3-recall
 seed: 20261130
 include: [experiments/v0.3-tools.yaml]
