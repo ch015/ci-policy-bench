@@ -179,15 +179,16 @@ def test_semgrep_has_no_per_rule_timeout_and_flags_key_the_cache(tmp_path):
 
 
 def test_mj03_run_cache_misses_when_code_or_snapshot_format_changes(tmp_path, fake_semgrep, monkeypatch):
-    """Review MJ-03(a): the run cache key covers cpb's code and the snapshot
-    format, not only the tool fingerprint and commit."""
+    """Review MJ-03(a): the run cache key covers cpb's tool-running code and
+    the snapshot format, not only the tool fingerprint and commit (v0.3:
+    adapter + snapshot code, see test_v03_tools.py)."""
     import ci_policy_bench.runner as runner
     import ci_policy_bench.snapshot as snapshot
     _rules(tmp_path)
     ad = SemgrepAdapter({"id": "s", "adapter": "semgrep", "rules_root": "rules", "binary": str(fake_semgrep)}, tmp_path)
     fp = {"v": 1}
     k0 = runner.cache_key(fp)
-    monkeypatch.setattr(runner, "_CODE_FP", "0" * 64)
+    monkeypatch.setattr(runner, "_TOOL_CODE_FP", "0" * 64)
     k1 = runner.cache_key(fp)
     monkeypatch.setattr(snapshot, "SNAPSHOT_FORMAT", 99)
     k2 = runner.cache_key(fp)

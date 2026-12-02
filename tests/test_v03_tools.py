@@ -1,4 +1,4 @@
-"""v0.3: Opengrep engine, gosec adapter, tool fetch."""
+"""v0.3: Opengrep engine, gosec adapter, repeated runs, run-cache key scope, tool fetch."""
 
 from __future__ import annotations
 
@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from ci_policy_bench import runner
+from ci_policy_bench.model import Alert
 from ci_policy_bench.tools import make_adapter
 from ci_policy_bench.util import CpbError
 
@@ -30,7 +32,19 @@ def test_opengrep_engine_drops_metrics_flag(tmp_path):
         make_adapter({"id": "x", "adapter": "semgrep", "engine": "other", "rules_root": "rules"}, tmp_path)
 
 
+def test_cache_key_ignores_scoring_code_but_not_adapter_code(monkeypatch):
+    """v0.3: editing scoring/report/advise code keeps cached SARIF usable;
+    editing adapter or snapshot code does not (tool_code_fingerprint)."""
+    fp = {"v": 1}
+    k0 = runner.cache_key(fp)
+    monkeypatch.setattr(runner, "_CODE_FP", "f" * 64)  # whole-package hash changes
+    assert runner.cache_key(fp) == k0
+    monkeypatch.setattr(runner, "_TOOL_CODE_FP", "e" * 64)
+    assert runner.cache_key(fp) != k0
 
+
+def _a(rule, line=1):
+    return Alert(tool="t", rule=rule, path="a.py", start=line, end=line, cwes=(), severity=None, confidence=None)
 
 
 def _script(path: Path, body: str) -> Path:

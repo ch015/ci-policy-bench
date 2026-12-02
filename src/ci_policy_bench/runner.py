@@ -47,9 +47,32 @@ def code_fingerprint() -> str:
     return _CODE_FP
 
 
+_TOOL_CODE_FP: str | None = None
+
+
+def tool_code_fingerprint() -> str:
+    """sha256 over the code that decides what a cached SARIF contains: the
+    adapters (commands, flags, environment) and snapshot materialization.
+
+    v0.2 keyed the run cache on the whole package (review MJ-03). A cached
+    entry is the raw SARIF of one tool on one commit, so code that only reads
+    SARIF (normalizing, matching, scoring, reports, `advise`) cannot change
+    it; keying on that code too made every unrelated edit discard hours of
+    tool runs (v0.3, DESIGN §10.4). Run ids still hash the whole package.
+    """
+    global _TOOL_CODE_FP
+    if _TOOL_CODE_FP is None:
+        root = Path(__file__).resolve().parent
+        h = hashlib.sha256()
+        for f in sorted([*(root / "tools").glob("*.py"), root / "snapshot.py"]):
+            h.update(f.relative_to(root).as_posix().encode() + b"\0" + f.read_bytes() + b"\0")
+        _TOOL_CODE_FP = h.hexdigest()
+    return _TOOL_CODE_FP
+
+
 def cache_key(fingerprint: dict) -> str:
     from .snapshot import SNAPSHOT_FORMAT
-    return sha256_bytes(canonical_json({"tool": fingerprint, "code": code_fingerprint(),
+    return sha256_bytes(canonical_json({"tool": fingerprint, "tool_code": tool_code_fingerprint(),
                                         "snapshot_format": SNAPSHOT_FORMAT}).encode())[:16]
 
 
@@ -57,9 +80,10 @@ def cached_run(ad: ToolAdapter, fingerprint: dict, snap: Path, out: Path, ctx: d
     """Run `ad`, or reuse a successful earlier SARIF for the same tool and commit.
 
     The cache key is the tool's full fingerprint (engine version, image id,
-    rules HEAD, suite, scan flags), this package's code hash and the snapshot
-    format version, plus the commit SHA, so a change to the tool, to cpb or
-    to how snapshots are made misses the cache (DESIGN §10.4; review MJ-03).
+    rules HEAD, suite, scan flags), the hash of the adapter and snapshot code
+    and the snapshot format version, plus the commit SHA, so a change to the
+    tool, to how cpb runs it or to how snapshots are made misses the cache
+    (DESIGN §10.4; review MJ-03).
     Only `ok` runs are cached.
     The wall time of the original run is returned with the cached SARIF.
     """
