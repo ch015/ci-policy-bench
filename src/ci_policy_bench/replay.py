@@ -29,6 +29,7 @@ from .model import Alert
 from .runner import ToolSet, content_run_id, manifest, now_utc, parallel_map
 from .snapshot import checkout, list_files, read_blobs, rev_parse, snapshot_root
 from .targets import load_list, normalize_spdx
+from .tools.external import drop_codeql_dbs
 from .util import CpbError, git, split_lines, stable_int, write_json, write_jsonl
 
 
@@ -209,6 +210,8 @@ def stage_replay(cfg: dict, meta: dict) -> Path:
             al, rr = tools.run_all(snap, d.parent / f"sarif-{role}", {"pr": p["pr"], "role": role, "sha": p[role]},
                                    present)
             res[role], runs = al, runs + rr
+            if not cfg.get("keep_codeql_db", False):
+                drop_codeql_dbs(tools.adapters, p[role])
             if not keep:
                 shutil.rmtree(snap, ignore_errors=True)
         diffs = diff_commits(repo, p["base"], p["head"])
@@ -226,7 +229,7 @@ def stage_replay(cfg: dict, meta: dict) -> Path:
 
     workers = int(cfg.get("parallel", 1))
     try:
-        results = parallel_map(one, prs, workers)
+        results = parallel_map(one, prs, workers, label=cfg["name"])
     finally:
         if snaps_tmp:
             shutil.rmtree(snaps, ignore_errors=True)

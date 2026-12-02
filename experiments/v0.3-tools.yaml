@@ -1,0 +1,88 @@
+# Shared tool definitions for the v0.3 real-tool experiments (included by
+# experiments/v0.3-*.yaml). NOT runnable offline: see README "벤치마크 재현".
+#
+# v0.3 runs every tool on the host with the pinned versions (the v0.2
+# results for E1 and E3 were host runs too; DESIGN §9.5, §9.6). Install:
+#   pip install semgrep==1.187.0          (or: cpb setup, which installs the pinned set)
+#   cpb fetch tool --spec specs/tools/opengrep-2.1.0.yaml --dest data/tools
+#   cpb fetch tool --spec specs/tools/bandit-1.9.4.yaml   --dest data/tools
+#   cpb fetch codeql --spec specs/tools/codeql-bundle-2.27.6.yaml --platform osx64 \
+#       --dest data/codeql-host --accept-codeql-terms   # then put data/codeql-host/codeql on PATH
+# The container definitions of experiments/v0.2-tools.yaml still work for
+# Semgrep and CodeQL (unset CPB_NO_CONTAINER); Opengrep and Bandit have no
+# pinned image and run on the host.
+#
+# Semgrep CE and Opengrep run 3 times per snapshot and the majority alert set
+# is scored (`repeat: 3`, DESIGN §10.4): Semgrep CE 1.187.0 was not
+# deterministic even with per-rule timeouts off (v0.2, DESIGN §9.5).
+# Rules for both engines: the semgrep-rules snapshot 0f5a85ce (2024-12-13,
+# LGPL-2.1 + Commons Clause).
+tools:
+  - {id: grep-baseline, adapter: grep, patterns: [specs/grep-baseline/python.yaml, specs/grep-baseline/javascript.yaml]}
+
+  - &semgrep_py
+    id: semgrep-py
+    adapter: semgrep
+    languages: [python]
+    version: "1.187.0"
+    rules_root: data/rules/semgrep-rules
+    rules_dirs: [python]
+    rules_sha: 0f5a85ceab1b82b193d0eaa418784c932d237d68
+    timeout_s: 3600
+    repeat: 3
+  - &semgrep_js
+    id: semgrep-js
+    adapter: semgrep
+    languages: [javascript, typescript]
+    version: "1.187.0"
+    rules_root: data/rules/semgrep-rules
+    rules_dirs: [javascript, typescript]
+    rules_sha: 0f5a85ceab1b82b193d0eaa418784c932d237d68
+    timeout_s: 3600
+    repeat: 3
+  - {<<: *semgrep_py, id: opengrep-py, engine: opengrep, version: "2.1.0", binary: data/tools/opengrep-2.1.0/opengrep}
+  - {<<: *semgrep_js, id: opengrep-js, engine: opengrep, version: "2.1.0", binary: data/tools/opengrep-2.1.0/opengrep}
+
+  - id: bandit
+    adapter: bandit
+    languages: [python]
+    version: "1.9.4"
+    binary: data/tools/bandit-1.9.4/bin/bandit
+    timeout_s: 3600
+
+  - &codeql_py
+    id: codeql-default-py
+    adapter: codeql
+    language: python
+    languages: [python]
+    suite: "codeql/python-queries@1.9.2:codeql-suites/python-code-scanning.qls"
+    version: "2.27.6"
+    db_cache: work/v0.3/codeql-db
+    ram_mb: 4096
+    timeout_s: 3600
+  - {<<: *codeql_py, id: codeql-extended-py, suite: "codeql/python-queries@1.9.2:codeql-suites/python-security-extended.qls"}
+  - &codeql_js
+    id: codeql-default-js
+    adapter: codeql
+    language: javascript
+    languages: [javascript, typescript]
+    suite: "codeql/javascript-queries@2.5.2:codeql-suites/javascript-code-scanning.qls"
+    version: "2.27.6"
+    db_cache: work/v0.3/codeql-db
+    ram_mb: 4096
+    timeout_s: 3600
+  - {<<: *codeql_js, id: codeql-extended-js, suite: "codeql/javascript-queries@2.5.2:codeql-suites/javascript-security-extended.qls"}
+
+policies:
+  - {id: grep:all, tools: [grep-baseline]}
+  - {id: semgrep:all, tools: [semgrep-py, semgrep-js]}
+  - {id: semgrep:high, tools: [semgrep-py, semgrep-js], severity_min: high}
+  - {id: opengrep:all, tools: [opengrep-py, opengrep-js]}
+  - {id: opengrep:high, tools: [opengrep-py, opengrep-js], severity_min: high}
+  - {id: bandit:all, tools: [bandit]}
+  - {id: bandit:high, tools: [bandit], severity_min: high}
+  - {id: codeql:default, tools: [codeql-default-py, codeql-default-js]}
+  - {id: codeql:security-extended, tools: [codeql-extended-py, codeql-extended-js]}
+  - {id: codeql:security-extended:high, tools: [codeql-extended-py, codeql-extended-js], severity_min: high}
+  - {id: semgrep+codeql-ext, union: [semgrep:all, codeql:security-extended]}
+  - {id: semgrep+bandit, union: [semgrep:all, bandit:all]}

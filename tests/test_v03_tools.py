@@ -12,6 +12,7 @@ import pytest
 
 from ci_policy_bench import runner
 from ci_policy_bench.model import Alert
+from ci_policy_bench.pipeline import majority, repeats
 from ci_policy_bench.tools import make_adapter
 from ci_policy_bench.util import CpbError
 
@@ -45,6 +46,23 @@ def test_cache_key_ignores_scoring_code_but_not_adapter_code(monkeypatch):
 
 def _a(rule, line=1):
     return Alert(tool="t", rule=rule, path="a.py", start=line, end=line, cwes=(), severity=None, confidence=None)
+
+
+def test_majority_keeps_alerts_seen_in_most_runs():
+    runs = [[_a("x"), _a("y")], [_a("x")], [_a("x"), _a("z")]]
+    assert majority(runs) == [_a("x")]
+    assert majority([[_a("x"), _a("y")], [_a("x"), _a("y")], [_a("y")]]) == [_a("x"), _a("y")]
+    assert majority([[_a("q")]]) == [_a("q")]
+
+
+def test_repeat_must_be_odd(tmp_path):
+    class Ad:
+        id = "t"
+        cfg = {"repeat": 2}
+    with pytest.raises(CpbError):
+        repeats(Ad())
+    Ad.cfg = {}
+    assert repeats(Ad()) == 1
 
 
 def _script(path: Path, body: str) -> Path:
@@ -130,3 +148,36 @@ def test_presample_max_per_project():
     assert sorted(r["project"] for r in two) == ["o/x", "o/x", "o/y"]
     every, counts = presample(rows, {79}, "2026-01-01", 100, 1, max_per_project=0)
     assert len(every) == 4 and counts["drawn[npm]"] == 4
+
+
+def test_drop_codeql_dbs_removes_only_that_commit(tmp_path):
+    from ci_policy_bench.tools.external import drop_codeql_dbs
+    ad = make_adapter({"id": "c", "adapter": "codeql", "language": "python", "suite": "p@1:s.qls",
+                       "db_cache": "dbs"}, tmp_path)
+    for name in ("host-x-python-none-" + "a" * 40, "host-x-javascript-none-" + "a" * 40, "host-x-python-none-" + "b" * 40):
+        (tmp_path / "dbs" / name).mkdir(parents=True)
+    assert drop_codeql_dbs([ad], "a" * 40) == 2
+    assert [p.name for p in (tmp_path / "dbs").iterdir()] == ["host-x-python-none-" + "b" * 40]
+
+
+def test_repeated_runs_score_majority_and_report_spread(tmp_path, monkeypatch):
+    """`repeat: 3` on a tool: headline scores equal a single run for a
+    deterministic tool, and scores.json/report carry the per-run spread."""
+    from ci_policy_bench.util import read_json
+    from tests.conftest import REPO_ROOT
+    from tests.test_pipeline_e2e import full_run, sample_cfg
+    monkeypatch.chdir(REPO_ROOT)
+    base = read_json(full_run(sample_cfg(tmp_path / "a")) / "scores.json")
+    cfg = sample_cfg(tmp_path / "b")
+    for t in cfg["tools"]:
+        if t["adapter"] == "grep":
+            t["repeat"] = 3
+    run = full_run(cfg)
+    sc = read_json(run / "scores.json")
+    assert sc["repeat"]["runs"] == 3 and sc["repeat"]["tools"] == ["grep-baseline"]
+    assert sc["repeat"]["unstable_alerts"]["grep-baseline"]["not_in_every_run"] == 0
+    g = sc["repeat"]["policies"]["grep:all"]["recall_fix"]
+    assert g["min"] == g["max"] == base["policies"]["grep:all"]["recall_fix"]["est"]
+    assert base["repeat"] is None
+    assert {k: v for k, v in sc["policies"]["grep:all"].items()} == base["policies"]["grep:all"]
+    assert "Repeated runs (grep-baseline: 3 runs per snapshot)" in (run / "report.md").read_text()

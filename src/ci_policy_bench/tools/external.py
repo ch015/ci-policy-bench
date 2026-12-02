@@ -270,6 +270,25 @@ class CodeQLAdapter(ExternalTool):
             return rr
 
 
+def drop_codeql_dbs(adapters: list, sha: str) -> int:
+    """Remove the shared CodeQL databases of one commit after every suite ran.
+
+    A database of a mid-size repository is 100-300 MB; E1 at full scale
+    builds two per CVE and language, so v0.3 deletes them unless the
+    experiment sets `keep_codeql_db: true`. Returns the number removed.
+    """
+    n = 0
+    for ad in adapters:
+        cache = ad.path("db_cache") if isinstance(ad, CodeQLAdapter) else None
+        if cache is None or not cache.exists():
+            continue
+        for d in cache.glob(f"*-{sha}"):
+            if d.is_dir():
+                shutil.rmtree(d, ignore_errors=True)
+                n += 1
+    return n
+
+
 class BanditAdapter(ExternalTool):
     """Bandit (needs the SARIF formatter extra: bandit[sarif])."""
 

@@ -103,6 +103,18 @@ def render(run_dir: Path) -> str:
               "| policy | " + " | ".join(grid_keys) + " |", "|---|" + "---|" * len(grid_keys)]
     for pid, m in s["policies"].items():
         lines.append(f"| `{pid}` | " + " | ".join(_f(m["sensitivity_recall_fix"][k]) for k in grid_keys) + " |")
+    rep = s.get("repeat")
+    if rep:
+        lines += ["", f"### Repeated runs ({', '.join(rep['tools'])}: {rep['runs']} runs per snapshot)", "",
+                  f"Headline numbers above: {rep['rule']}. Below, each run scored on its own "
+                  "(point estimates, min–max over runs), and the alerts not found in every run.", "",
+                  "| tool | distinct alerts | not in every run | in a minority of runs only |", "|---|---|---|---|"]
+        for tool, u in rep["unstable_alerts"].items():
+            lines.append(f"| `{tool}` | {u['alerts']} | {u['not_in_every_run']} | {u['minority_only']} |")
+        lines += ["", "| policy | Recall_loc per run | Recall_fix per run | RAR per run |", "|---|---|---|---|"]
+        for pid, m in rep["policies"].items():
+            cells = [" / ".join(_f(x) for x in m[k]["per_run"]) for k in ("recall_loc", "recall_fix", "rar")]
+            lines.append(f"| `{pid}` | " + " | ".join(cells) + " |")
     h = s.get("hypotheses", {})
     lines += ["", "## Preregistered hypotheses (detection part)", ""]
     if not h:

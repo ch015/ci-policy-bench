@@ -68,6 +68,7 @@ class Scorer:
                  cfg: dict, cwe: CweMatcher):
         self.cfg = cfg
         self.cwe = cwe
+        self.raw_cves, self.raw_runs = cves, runs
         self.cves = [CveData(c) for c in cves]
         self.alerts: dict[tuple[str, str], list[Alert]] = {}
         for a in alerts:
@@ -148,6 +149,15 @@ class Scorer:
                 r["failed"] = 0
             rows.append(r)
         return rows, failed
+
+    def point(self, policy) -> dict:
+        """Point estimates only (no intervals), on the reported split."""
+        split = self.cfg.get("report_split", "test")
+        cves = [c for c in self.cves if split == "all" or c.rec.get("split") == split]
+        rows, _ = self.rows(cves, policy)
+        n = len(rows)
+        return {m: (_r(sum(r[k] for r in rows) / n) if n else None)
+                for m, k in (("recall_loc", "det_loc"), ("recall_fix", "det_fix"), ("rar", "res"))}
 
     # -- aggregates ----------------------------------------------------------
     def score_policy(self, cves: list[CveData], policy, boot: ClusterBootstrap, alpha: float) -> dict:

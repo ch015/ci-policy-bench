@@ -27,6 +27,7 @@ from .snapshot import checkout, index_snapshot, snapshot_root
 from .targets import load_list, seal_holdout, select
 from .tools import make_adapter
 from .tools.base import version_matches
+from .tools.external import drop_codeql_dbs
 from .runner import cached_run, code_fingerprint, parallel_map, repo_dirty
 from .util import (CpbError, canonical_json, git, read_json, read_jsonl, sha256_bytes, sha256_file, split_lines,
                    write_json, write_jsonl)
@@ -133,7 +134,7 @@ def _run_id(cfg: dict, targets: list[Target], fingerprints: dict) -> str:
     experiment gets the same id on any machine or checkout location.
     """
     clean = {k: v for k, v in cfg.items()
-             if k not in _LOCATION_KEYS and k not in ("parallel", "keep_snapshots", "tool_cache")
+             if k not in _LOCATION_KEYS and k not in ("parallel", "keep_snapshots", "tool_cache", "keep_codeql_db")
              and not k.startswith("_")}
     prov = dict(clean.get("provenance") or {})
     if prov.get("rules_repos"):
@@ -143,6 +144,30 @@ def _run_id(cfg: dict, targets: list[Target], fingerprints: dict) -> str:
     h = sha256_bytes((canonical_json(clean) + canonical_json(tgt) + canonical_json(fingerprints)
                       + __version__ + code_fingerprint()).encode())
     return f"{cfg['name']}-{h[:12]}"
+
+
+def repeats(ad) -> int:
+    """Runs per snapshot for a tool (`repeat:` in the tool config, default 1).
+
+    Semgrep CE 1.187.0 was not deterministic even with per-rule timeouts off
+    (DESIGN §9.5: 13 of ~6,100 E1 alerts differed between two runs), so v0.3
+    runs the Semgrep-engine tools 3 times and reports the majority (DESIGN §10.4).
+    """
+    k = int(ad.cfg.get("repeat", 1))
+    if k < 1 or k % 2 == 0:
+        raise CpbError(f"tool {ad.id}: repeat must be an odd number >= 1 (majority rule), got {k}")
+    return k
+
+
+def majority(per_rep: list[list]) -> list:
+    """Alerts present in more than half of the runs (all of them when k = 1)."""
+    if len(per_rep) == 1:
+        return per_rep[0]
+    seen: dict = {}
+    for al in per_rep:
+        for a in set(al):
+            seen[a] = seen.get(a, 0) + 1
+    return sorted((a for a, n in seen.items() if 2 * n > len(per_rep)), key=lambda a: a.key())
 
 
 def _l_windows(texts: dict[str, str], L) -> set[str]:
@@ -199,7 +224,7 @@ def stage_tools(cfg: dict) -> Path:
     snaps, snaps_tmp = snapshot_root(work)
 
     def one(t: Target):
-        cves_, alerts_, runs_, timing_ = [], [], [], []
+        cves_, alerts_, runs_, timing_, reps_ = [], [], [], [], []
         repo = Path(t.repo)
         pre_index, pre_texts = index_snapshot(repo, t.parent, languages)
         post_index, _ = index_snapshot(repo, t.fix, languages)
@@ -215,16 +240,29 @@ def stage_tools(cfg: dict) -> Path:
                 if not ad.supports(t):
                     runs_.append({"cve_id": t.cve_id, "role": role, "tool": ad.id, "status": "na", "message": ""})
                     continue
-                sarif_path = work / "sarif" / ad.id / t.cve_id / f"{role}.sarif"
-                rr = cached_run(ad, fingerprints["tools"][ad.id], snap, sarif_path, ctx, cfg.get("tool_cache"))
-                runs_.append({"cve_id": t.cve_id, "role": role, "tool": ad.id, "status": rr.status,
-                              "message": rr.message})
-                timing_.append({"cve_id": t.cve_id, "role": role, "tool": ad.id, "wall_ms": rr.wall_ms,
-                                "cached": rr.cached})
-                if rr.status != "ok":
+                k = repeats(ad)
+                per_rep: list[list] = []
+                status, message = "ok", ""
+                for i in range(k):
+                    name = f"{role}.sarif" if k == 1 else f"{role}.r{i}.sarif"
+                    sarif_path = work / "sarif" / ad.id / t.cve_id / name
+                    fp = fingerprints["tools"][ad.id] if k == 1 else {**fingerprints["tools"][ad.id], "rep": i}
+                    rr = cached_run(ad, fp, snap, sarif_path, {**ctx, "rep": i}, cfg.get("tool_cache"))
+                    timing_.append({"cve_id": t.cve_id, "role": role, "tool": ad.id, "wall_ms": rr.wall_ms,
+                                    "cached": rr.cached, **({"rep": i} if k > 1 else {})})
+                    if rr.status != "ok":
+                        status, message = rr.status, rr.message
+                        break
+                    per_rep.append(normalize_sarif(load_sarif(Path(rr.sarif_path)), ad.id, ad.fmt,
+                                                   ad.sarif_root(snap), overrides[ad.id], known_ids[ad.id]))
+                runs_.append({"cve_id": t.cve_id, "role": role, "tool": ad.id, "status": status,
+                              "message": message})
+                if status != "ok":
                     continue
-                found = normalize_sarif(load_sarif(Path(rr.sarif_path)), ad.id, ad.fmt, ad.sarif_root(snap),
-                                        overrides[ad.id], known_ids[ad.id])
+                found = majority(per_rep)
+                if k > 1:
+                    for i, al in enumerate(per_rep):
+                        reps_ += [{"cve_id": t.cve_id, "role": role, "rep": i, **a.to_dict()} for a in al]
                 for a in found:
                     alerts_.append({"cve_id": t.cve_id, "role": role, **a.to_dict()})
                     if role == "pre" and ad.id in rule_tests and a.rule not in leak.get(ad.id, {}):
@@ -232,6 +270,8 @@ def stage_tools(cfg: dict) -> Path:
                                                t.project.split("/")[-1], lw)
                         if reasons:
                             leak.setdefault(ad.id, {})[a.rule] = reasons
+            if not cfg.get("keep_codeql_db", False):
+                drop_codeql_dbs(adapters, sha)
             if not cfg.get("keep_snapshots", True):
                 shutil.rmtree(snap, ignore_errors=True)
         cves_.append({"cve_id": t.cve_id, "project": t.project, "language": t.language,
@@ -239,17 +279,19 @@ def stage_tools(cfg: dict) -> Path:
                       "fix": t.fix, "parent": t.parent,
                       "L": L.to_dict(), "pre_index": {p: v.to_dict() for p, v in sorted(pre_index.items())},
                       "diffs": [d.to_dict() for d in diffs], "leak": leak})
-        return cves_, alerts_, runs_, timing_
+        return cves_, alerts_, runs_, timing_, reps_
 
-    cves, alerts, runs, timing = [], [], [], []
+    cves, alerts, runs, timing, rep_alerts = [], [], [], [], []
     # CVEs are independent; results are sorted below, so the output does not
     # depend on `parallel` (DESIGN §10.4).
     try:
-        for c_, a_, r_, t_ in parallel_map(one, sorted(targets, key=lambda x: x.cve_id), int(cfg.get("parallel", 1))):
+        for c_, a_, r_, t_, p_ in parallel_map(one, sorted(targets, key=lambda x: x.cve_id),
+                                               int(cfg.get("parallel", 1)), label=cfg["name"]):
             cves += c_
             alerts += a_
             runs += r_
             timing += t_
+            rep_alerts += p_
     finally:
         if snaps_tmp:
             shutil.rmtree(snaps, ignore_errors=True)
@@ -263,6 +305,10 @@ def stage_tools(cfg: dict) -> Path:
     write_jsonl(out / "alerts.jsonl", alerts)
     write_jsonl(out / "runs.jsonl", runs)
     write_jsonl(out / "timing.jsonl", timing)
+    if rep_alerts:
+        rep_alerts.sort(key=lambda a: (a["cve_id"], a["role"], a["tool"], a["rep"], a["rule"], a["path"], a["start"],
+                                       a["end"]))
+        write_jsonl(out / "alerts_reps.jsonl", rep_alerts)
     write_json(out / "born.json", born)
     # written last: stage_score treats a run without a manifest as incomplete
     write_json(out / "manifest.json", _manifest(cfg, out, fingerprints, targets, started))
@@ -345,5 +391,45 @@ def stage_score(run_dir: Path) -> Path:
         scores["verified_subset"] = scorer.run(policies, subset_ids=ids)
     else:
         scores["verified_subset"] = None
+    reps_path = run_dir / "alerts_reps.jsonl"
+    scores["repeat"] = repeat_summary(scorer, read_jsonl(run_dir / "alerts.jsonl"), read_jsonl(reps_path),
+                                      policies) if reps_path.exists() else None
     write_json(run_dir / "scores.json", scores)
     return run_dir / "scores.json"
+
+
+def repeat_summary(scorer: Scorer, alerts: list[dict], rep_rows: list[dict], policies: dict) -> dict:
+    """Spread of the point estimates over the repeated runs (DESIGN §10.4).
+
+    The headline numbers use the majority alert set. Here each run's own
+    alerts (for the repeated tools; other tools unchanged) are scored once,
+    without intervals, and the alerts that were not found in every run are
+    counted per tool.
+    """
+    from .model import Alert
+    k = 1 + max(r["rep"] for r in rep_rows)
+    tools = sorted({r["tool"] for r in rep_rows})
+    keep = [a for a in alerts if a["tool"] not in tools]
+    seen: dict[tuple, set[int]] = {}
+    for r in rep_rows:
+        key = (r["cve_id"], r["role"], Alert.from_dict({x: v for x, v in r.items() if x not in ("cve_id", "role", "rep")}))
+        seen.setdefault(key, set()).add(r["rep"])
+    unstable: dict[str, dict] = {}
+    for (cve, role, a), reps in seen.items():
+        u = unstable.setdefault(a.tool, {"alerts": 0, "not_in_every_run": 0, "minority_only": 0})
+        u["alerts"] += 1
+        if len(reps) < k:
+            u["not_in_every_run"] += 1
+        if 2 * len(reps) <= k:
+            u["minority_only"] += 1
+    per_policy: dict[str, dict] = {pid: {"recall_loc": [], "recall_fix": [], "rar": []} for pid in sorted(policies)}
+    for i in range(k):
+        rows = keep + [{x: v for x, v in r.items() if x != "rep"} for r in rep_rows if r["rep"] == i]
+        sc = Scorer(scorer.raw_cves, rows, scorer.raw_runs, scorer.born, scorer.cfg, scorer.cwe)
+        for pid, pol in sorted(policies.items()):
+            for m, v in sc.point(pol).items():
+                per_policy[pid][m].append(v)
+    return {"runs": k, "tools": tools, "rule": "headline = alerts found in a majority of the runs",
+            "unstable_alerts": dict(sorted(unstable.items())),
+            "policies": {pid: {m: {"per_run": v, "min": min(v) if v else None, "max": max(v) if v else None}
+                               for m, v in d.items()} for pid, d in per_policy.items()}}

@@ -146,17 +146,42 @@ class ToolSet:
         return alerts, runs
 
 
-def parallel_map(fn, items: list, workers: int) -> list:
-    """Ordered map; workers <= 1 runs inline (deterministic order either way)."""
+def parallel_map(fn, items: list, workers: int, label: str | None = None) -> list:
+    """Ordered map; workers <= 1 runs inline (deterministic order either way).
+
+    With `label`, one progress line per finished item goes to stderr (long
+    runs: E1 at full scale takes hours).
+    """
+    import threading
+    done = [0]
+    lock = threading.Lock()
+    t0 = time.monotonic()
+
+    def wrapped(x):
+        t = time.monotonic()
+        r = fn(x)
+        if label:
+            with lock:
+                done[0] += 1
+                print(f"[{label}] {done[0]}/{len(items)} {_item_name(x)} {time.monotonic() - t:.0f}s "
+                      f"(elapsed {time.monotonic() - t0:.0f}s)", file=sys.stderr, flush=True)
+        return r
+
     if workers <= 1:
-        return [fn(x) for x in items]
+        return [wrapped(x) for x in items]
     with ThreadPoolExecutor(max_workers=workers) as ex:
-        return list(ex.map(fn, items))
+        return list(ex.map(wrapped, items))
+
+
+def _item_name(x) -> str:
+    if isinstance(x, dict):
+        return str(x.get("pr") or x.get("cve_id") or "")
+    return str(getattr(x, "cve_id", "") or "")
 
 
 def content_run_id(cfg: dict, extra: object, fingerprints: dict) -> str:
     clean = {k: v for k, v in cfg.items()
-             if k not in ("workdir", "results_dir", "repo_root", "parallel", "keep_snapshots", "tool_cache")
+             if k not in ("workdir", "results_dir", "repo_root", "parallel", "keep_snapshots", "tool_cache", "keep_codeql_db")
              and not k.startswith("_")}
     h = sha256_bytes((canonical_json(clean) + canonical_json(extra) + canonical_json(fingerprints)
                       + __version__ + code_fingerprint()).encode())

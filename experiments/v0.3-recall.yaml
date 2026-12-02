@@ -1,0 +1,66 @@
+# E1 (DESIGN §8.1) at full eligible scale: EVERY GHSA fix commit that passes
+# the metadata pre-filters (PyPI, npm; advisories 2022-2025 published before
+# the 2026-01-01 holdout cut-off; 839 CVEs, several per project allowed),
+# then the clone-time filters of DESIGN §4.4, with no `limit`. Scanned at V-
+# and V+ with the pinned tools of experiments/v0.3-tools.yaml on the host.
+# NOT the preregistered test run (DESIGN §2.2: preregistration is still open);
+# dev and test splits are reported together.
+# Steps (README "벤치마크 재현"):
+#   cpb fetch ghsa --spec specs/datasets/ghsa.yaml --dest data/ghsa
+#   cpb ingest ghsa --root data/ghsa --years 2022,2023,2024,2025 --out data/v03/ghsa.jsonl
+#   cpb sample --dataset data/v03/ghsa.jsonl --out data/v03/sample.jsonl --per-group 100000 \
+#       --max-per-project 0 --seed 20261130
+#   GITHUB_TOKEN=... cpb meta repos --dataset data/v03/sample.jsonl --out data/v03/repos.yaml
+#   cpb fetch repos --dataset data/v03/sample.jsonl --meta data/v03/repos.yaml --max-repo-kb 300000 --full --dest data/repos
+#   cpb fetch dataset --spec specs/datasets/cwe-4.21.yaml --dest data/cwe
+#   CPB_NO_CONTAINER=1 cpb run experiments/v0.3-recall.yaml
+# Long run: stop it at any time and run the same command again; finished
+# tool runs come from the run cache (tool_cache).
+name: v0.3-recall
+seed: 20261130
+include: [experiments/v0.3-tools.yaml]
+
+dataset: data/v03/sample.jsonl
+repos_meta: data/v03/repos.yaml
+repo_root: data/repos
+workdir: work/v0.3
+results_dir: results
+# Run cache (DESIGN §10.4): SARIF of successful runs, keyed by the tool's full
+# fingerprint and the commit. A run stopped at the 30-minute cap resumes here.
+tool_cache: work/v0.3-cache
+parallel: 3
+keep_snapshots: false
+
+select:
+  languages: [python, javascript, typescript]
+  max_lang_files: 10
+  max_repo_kb: 300000
+  applicable_cwes: specs/cwe/sast-applicable.yaml
+  osi_allowlist: specs/spdx/osi-allowlist.yaml
+  holdout_from: "2026-01-01"
+  dev_fraction: 0.2
+  holdout_salt_env: CPB_HOLDOUT_SALT
+
+provenance:
+  rules_repos:
+    semgrep-py: {path: data/rules/semgrep-rules}
+    semgrep-js: {path: data/rules/semgrep-rules}
+    opengrep-py: {path: data/rules/semgrep-rules}
+    opengrep-js: {path: data/rules/semgrep-rules}
+
+matching: {loc: func, cwe: family, k: 0}
+cwe:
+  compat: specs/cwe/compat.yaml
+  hierarchy: data/cwe/cwec_v4.21.xml.zip
+  hierarchy_required: true
+  max_depth: 2
+
+bootstrap: {B: 2000}
+permutation: {reps: 200}
+# Pilot: nothing was tuned on the dev split, so both splits are reported
+# together ("all"). The preregistered run will report the test split only.
+report_split: all
+
+hypotheses:
+  H2: {policies: [semgrep:all, codeql:security-extended, grep:all], threshold: 0.10, alt_thresholds: [0.05, 0.20]}
+  H4: {pairs: [[semgrep:all, codeql:security-extended]], threshold: 0.05}
