@@ -69,18 +69,19 @@ def test_languages_and_landing_points(repo):
     assert mode == "first_parent" and [h for _, h in pts] == [shas["c4"], shas["c3"], shas["c2"]]
 
 
-def test_landing_points_prefers_merge_commits(tmp_path, repo):
-    path, shas = repo
-    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "",
-           "GIT_AUTHOR_DATE": "2023-02-01T00:00:00Z", "GIT_COMMITTER_DATE": "2023-02-01T00:00:00Z"}
-    git(path, "checkout", "-q", "-b", "feature")
-    (path / "app" / "c.py").write_text("x = 1\n")
-    git(path, "add", "app/c.py")
-    git(path, "commit", "-q", "-m", "feature", env=env)
-    git(path, "checkout", "-q", "main")
-    git(path, "merge", "-q", "--no-ff", "-m", "merge feature", "feature", env=env)
+def test_landing_points_prefers_merge_commits(tmp_path, make_repo):
+    path, shas = make_repo("m", commits({"app/a.py": "x = 0\n"}))
+    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": ""}
+    for i in range(3):
+        git(path, "checkout", "-q", "-b", f"f{i}")
+        (path / "app" / f"c{i}.py").write_text("x = 1\n")
+        git(path, "add", f"app/c{i}.py")
+        git(path, "commit", "-q", "-m", f"feature {i}", env=env)
+        git(path, "checkout", "-q", "main")
+        git(path, "merge", "-q", "--no-ff", "-m", f"merge {i}", f"f{i}", env=env)
     mode, pts = landing_points(path, "HEAD", Options(repo=path, prs=5))
-    assert mode == "merges" and len(pts) == 1 and pts[0][0] == shas["c4"]
+    assert mode == "merges" and len(pts) == 3
+    assert pts[-1][0] == shas["c0"]  # oldest merge's first parent is the base commit
 
 
 def test_materialize_writes_only_requested_files(tmp_path, repo):
@@ -180,3 +181,22 @@ def test_gosec_suppressions_counted_in_go_files_only(make_repo):
     r = suppressions(path, shas["c0"], {"go", "python"})
     assert r["counts"]["gosec"] == 2
     assert r["by_rule"]["gosec"] == {"G204": 1, "G304": 1}
+
+
+def test_auto_mode_uses_recent_history(tmp_path, make_repo):
+    """A repository that merged with merge commits long ago and squash-merges
+    now is replayed by first-parent commits (the newest PRs), not by old merges."""
+    path, shas = make_repo("sq", commits({"a.py": "x = 0\n"}))
+    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": ""}
+    git(path, "checkout", "-q", "-b", "f")
+    (path / "b.py").write_text("y = 1\n")
+    git(path, "add", "b.py")
+    git(path, "commit", "-q", "-m", "f", env=env)
+    git(path, "checkout", "-q", "main")
+    git(path, "merge", "-q", "--no-ff", "-m", "old merge", "f", env=env)
+    for i in range(6):
+        (path / "a.py").write_text(f"x = {i + 1}\n")
+        git(path, "commit", "-q", "-am", f"squashed PR {i}", env=env)
+    mode, pts = landing_points(path, "HEAD", Options(repo=path, prs=3))
+    assert mode == "first_parent" and len(pts) == 3
+    assert all(len(git(path, "rev-list", "--parents", "-n", "1", h).split()) == 2 for _, h in pts)

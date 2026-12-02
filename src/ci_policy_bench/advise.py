@@ -136,8 +136,14 @@ def _vendored(path: str) -> bool:
 
 
 def landing_points(repo: Path, head: str, opts: Options) -> tuple[str, list[tuple[str, str]]]:
-    """Most recent landing points first. mode auto: merge commits when the
-    first-parent history has any in range, else every first-parent commit."""
+    """Most recent landing points first.
+
+    mode auto: merge commits when at least half of the recent first-parent
+    commits in range (the last max(2N, 50)) are merges, else every
+    first-parent commit (squash or rebase merging). Repositories that
+    switched from merge commits to squash merges long ago would otherwise
+    replay years-old merges.
+    """
     base = ["rev-list", "--first-parent"]
     if opts.since:
         base.append(f"--since={opts.since}T00:00:00")
@@ -145,8 +151,10 @@ def landing_points(repo: Path, head: str, opts: Options) -> tuple[str, list[tupl
         base.append(f"--until={opts.until}T23:59:59")
     mode = opts.mode
     if mode == "auto":
-        merges = git(repo, *base, "--merges", "-n", "1", head).split()
-        mode = "merges" if merges else "first_parent"
+        recent = git(repo, *base, "--parents", "-n", str(max(2 * opts.prs, 50)), head).split("\n")
+        recent = [ln.split() for ln in recent if ln.strip()]
+        n_merge = sum(1 for ln in recent if len(ln) > 2)
+        mode = "merges" if recent and 2 * n_merge >= len(recent) else "first_parent"
     args = base + (["--merges"] if mode == "merges" else [])
     if not opts.since:
         args += ["-n", str(opts.prs)]
