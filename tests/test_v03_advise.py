@@ -162,6 +162,23 @@ def test_recommend_respects_limits_and_preferences():
     assert rec["blocking"] is None
 
 
+def test_configs_for_union_policies():
+    """A union recommendation (e.g. semgrep+codeql-ext) writes both workflows (rescore of flask crashed)."""
+    import yaml
+    from ci_policy_bench.advise_render import codeql_workflow, github_actions
+    doc = {"cpb_version": "0.3.0", "head": "a" * 40, "branch": "main",
+           "languages": {"python": {"selected": True, "share": 1.0, "files": 3}},
+           "policies": [{"id": "semgrep:all", "tools": ["semgrep"]},
+                        {"id": "codeql:security-extended", "tools": ["codeql-extended-python"]},
+                        {"id": "semgrep+codeql-ext", "union": ["semgrep:all", "codeql:security-extended"]}],
+           "recommendation": {"blocking": "semgrep+codeql-ext", "report_only": None}}
+    wf = yaml.safe_load(github_actions(doc))
+    assert list(wf["jobs"]) == ["block-semgrep-codeql-ext"]
+    assert "semgrep" in str(wf["jobs"]["block-semgrep-codeql-ext"]["steps"])
+    cq = yaml.safe_load(codeql_workflow(doc, "semgrep+codeql-ext", True))
+    assert "security-extended" in str(cq)
+
+
 def test_candidate_policies_match_benchmark_ids():
     ids = [p["id"] for p in candidate_policies(["semgrep", "bandit", "codeql-default-python",
                                                 "codeql-extended-python"])]

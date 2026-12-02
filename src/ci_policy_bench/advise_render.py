@@ -204,7 +204,8 @@ def _policy(doc: dict, pid: str | None) -> dict | None:
     for p in doc["policies"]:
         if p["id"] == pid:
             if "union" in p:
-                return {"id": pid, "parts": [_policy(doc, q) for q in p["union"]]}
+                # flat member specs: each part has "tools" (a union of unions is flattened too)
+                return {"id": pid, "parts": [part for q in p["union"] for part in _policy(doc, q)["parts"]]}
             return {"id": pid, "parts": [p]}
     return None
 
