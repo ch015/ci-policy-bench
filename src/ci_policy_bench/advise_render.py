@@ -258,8 +258,9 @@ def _steps(doc: dict, part: dict, blocking: bool) -> list[str]:
               "          [ -s /tmp/changed.txt ] || exit 0",
               f"          git worktree add -q /tmp/base {base}",
               "          (cd /tmp/base && while read -r f; do [ -f \"$f\" ] && echo \"$f\"; done < /tmp/changed.txt"
-              " | xargs -r bandit -q -f json -o /tmp/base.json) || true",
-              f"          xargs -a /tmp/changed.txt -r bandit{lvl} $( [ -s /tmp/base.json ] && echo -b /tmp/base.json )"
+              " > /tmp/base-files.txt; [ -s /tmp/base-files.txt ] && xargs bandit -q -f json -o /tmp/base.json"
+              " < /tmp/base-files.txt) || true",
+              f"          xargs bandit{lvl} $( [ -s /tmp/base.json ] && echo -b /tmp/base.json ) < /tmp/changed.txt"
               + ("" if fail else " || true")]
     elif tools == ["gosec"]:
         lvl = " -severity high" if sev == "high" else ""
