@@ -1,6 +1,6 @@
 # Bandit 1.9.4 with the SARIF formatter (Apache-2.0), hash-locked for
-# `pip install --require-hashes` (generated with `uv pip compile --generate-hashes`
-# from `bandit[sarif]==1.9.4`, Python 3.12, 2026-12-02). Used by `cpb fetch tool`.
+# `pip install --require-hashes` (generated with `uv pip compile --generate-hashes
+# --universal` from `bandit[sarif]==1.9.4`, Python >= 3.12, 2026-12-02). Used by `cpb fetch tool`.
 
 attrs==26.1.0 \
     --hash=sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309 \
@@ -11,7 +11,11 @@ attrs==26.1.0 \
 bandit==1.9.4 \
     --hash=sha256:b589e5de2afe70bd4d53fa0c1da6199f4085af666fde00e8a034f152a52cd628 \
     --hash=sha256:f89ffa663767f5a0585ea075f01020207e966a9c0f2b9ef56a57c7963a3f6f8e
-    # via -r bandit.in
+    # via -r /private/tmp/claude-501/cpb-data/v03-tools/bandit.in
+colorama==0.4.6 ; sys_platform == 'win32' \
+    --hash=sha256:08695f5cb7ed6e0531a20572697297273c47b8cae5a63ffc6d6ed5c201be6e44 \
+    --hash=sha256:4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6
+    # via bandit
 jschema-to-python==1.2.3 \
     --hash=sha256:76ff14fe5d304708ccad1284e4b11f96a658949a31ee7faed9e0995279549b91 \
     --hash=sha256:8a703ca7604d42d74b2815eecf99a33359a8dccbb80806cce386d5e2dd992b05

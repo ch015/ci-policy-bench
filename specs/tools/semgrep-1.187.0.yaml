@@ -1,0 +1,9 @@
+# Semgrep CE 1.187.0 (LGPL-2.1), installed into its own virtual environment
+# from a hash-locked requirements file (the version every v0.2/v0.3 Semgrep
+# number was measured with).
+# Fetch: cpb fetch tool --spec specs/tools/semgrep-1.187.0.yaml --dest data/tools
+name: semgrep
+version: "1.187.0"
+kind: pip
+binary: semgrep
+requirements: semgrep-1.187.0.requirements.txt

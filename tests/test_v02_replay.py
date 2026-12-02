@@ -229,7 +229,7 @@ def test_mn04_suppression_mining_uses_comments_only(make_repo):
     repo, s = make_repo("supp", [{"id": "c0", "date": "2025-01-01T00:00:00Z",
                                  "files": {"a.py": py, "b.js": js}}])
     r = suppressions(repo, s["c0"], {"python", "javascript"})
-    assert r["counts"] == {"semgrep": 2, "bandit": 1, "codeql": 2}
+    assert r["counts"] == {"semgrep": 2, "bandit": 1, "codeql": 2, "gosec": 0}
     assert r["by_rule"]["semgrep"] == {"js.rule-c": 1, "rule-a": 1, "rule-b": 1}
     assert r["by_rule"]["bandit"] == {"B602": 1, "B607": 1}
     assert r["by_rule"]["codeql"] == {"js/xss": 1, "py/unused-import": 1}

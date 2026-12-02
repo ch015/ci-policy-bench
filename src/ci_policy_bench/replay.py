@@ -72,6 +72,8 @@ SUPPRESSION = {
     "semgrep": re.compile(r"\bnosem(?:grep)?\b(?::\s*([\w.\-/]+(?:\s*,\s*[\w.\-/]+)*))?"),
     "bandit": re.compile(r"#\s*nosec\b(?:[ \t]+(B\d{3}(?:\s*,\s*B\d{3})*))?|^\s*nosec\b(?:[ \t]+(B\d{3}(?:\s*,\s*B\d{3})*))?"),
     "codeql": re.compile(r"\b(?:codeql|lgtm)\[([\w/\-.]+)\]"),
+    # gosec: `// #nosec`, `//#nosec G101,G204` (Go files only)
+    "gosec": re.compile(r"#nosec\b(?:[ \t]+(G\d{3}(?:\s*,\s*G\d{3})*))?"),
 }
 
 
@@ -129,7 +131,7 @@ def suppressions(repo: Path, sha: str, languages: set[str]) -> dict:
         comments = python_comments(t) if language_of(p) == "python" else js_comments(t)
         for c in comments:
             for tool, rx in SUPPRESSION.items():
-                if tool == "bandit" and language_of(p) != "python":
+                if (tool == "bandit" and language_of(p) != "python") or (tool == "gosec" and language_of(p) != "go"):
                     continue
                 for m in rx.finditer(c):
                     counts[tool] += 1

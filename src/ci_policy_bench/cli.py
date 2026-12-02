@@ -1,4 +1,5 @@
-"""Command line: cpb select | run | score | report | ingest | sample | meta | fetch | triage | fixtures."""
+"""Command line: cpb setup | advise (use the tool on your repository) and the benchmark commands
+select | run | score | report | ingest | sample | meta | fetch | triage | fixtures."""
 
 from __future__ import annotations
 
@@ -169,6 +170,44 @@ def _cmd_triage(a):
         print(json.dumps(triage.agree(Path(a.target), Path(a.other)), indent=1))
 
 
+def _cmd_setup(a):
+    from . import toolchain
+    home = Path(a.home).expanduser() if a.home else toolchain.cpb_home()
+    print(f"installing into {home}")
+    out = toolchain.setup([t for t in (a.with_tools or "").split(",") if t], home, a.accept_codeql_terms)
+    for k, v in out.items():
+        print(f"ok {k}: {v}")
+    print("next: cpb advise --repo <path to a local clone>")
+
+
+def _cmd_tools(a):
+    from . import toolchain
+    home = Path(a.home).expanduser() if a.home else toolchain.cpb_home()
+    print(f"CPB_HOME: {home}")
+    print(f"rules: {toolchain.rules_root(home) or 'missing (cpb setup)'}")
+    for n in ("semgrep", "opengrep", "bandit", "gosec", "codeql"):
+        f = toolchain.find(n, home)
+        mark = "" if f.path is None or f.matches_benchmark else f" (benchmark used {f.pinned})"
+        print(f"{n:9} {f.version or '-':10} {f.source:9} {f.path or ''}{mark}")
+    go = toolchain.go_bin_dir(home)
+    print(f"{'go':9} {'':10} {'':9} {go or 'missing (needed by gosec: cpb setup --with gosec)'}")
+
+
+def _cmd_advise(a):
+    from .advise import Options, advise, rescore
+    opts = Options(repo=Path(a.repo or "."), prs=a.prs, since=a.since, until=a.until, branch=a.branch,
+                   mode=a.mode, tools=[t for t in a.tools.split(",") if t] if a.tools else None,
+                   languages=[x for x in a.languages.split(",") if x] if a.languages else None,
+                   max_block_rate=a.max_block_rate, max_ci_seconds=a.max_ci_seconds, bound=a.bound,
+                   prefer=a.prefer, out=Path(a.out), jobs=a.jobs, scope=a.scope,
+                   home=Path(a.home).expanduser() if a.home else None)
+    if a.since and not a.prs_given:
+        opts.prs = 10_000  # --since alone: every landing point since that date
+    log = (lambda *x, **k: None) if a.quiet else (lambda m: print(m, file=sys.stderr, flush=True))
+    _, code = rescore(Path(a.rescore), opts, log) if a.rescore else advise(opts, log)
+    return code
+
+
 def _cmd_fixtures(a):
     from .fixtures import build_from_recipe
     out = build_from_recipe(Path(a.recipe), Path(a.out))
@@ -180,6 +219,63 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="cpb", description="ci-policy-bench")
     p.add_argument("--version", action="version", version=f"cpb {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("setup", help="install the pinned rules and scanners for `cpb advise` (network)",
+                       description="Downloads the frozen semgrep-rules snapshot (2024-12-13), Opengrep 2.1.0 and "
+                                   "Bandit 1.9.4 into CPB_HOME (default ~/.cache/ci-policy-bench); every download "
+                                   "is checked against a pinned sha256 or a hash-locked requirements file.")
+    s.add_argument("--with", dest="with_tools", metavar="TOOLS",
+                   help="also install: semgrep, gosec (with the Go toolchain), codeql (comma-separated)")
+    s.add_argument("--accept-codeql-terms", action="store_true",
+                   help="with --with codeql: confirm you read and accept the GitHub CodeQL Terms and Conditions")
+    s.add_argument("--home", help="install location (default: $CPB_HOME or ~/.cache/ci-policy-bench)")
+    s.set_defaults(fn=_cmd_setup)
+
+    s = sub.add_parser("tools", help="show which scanners `cpb advise` would use")
+    s.add_argument("--home", help="default: $CPB_HOME or ~/.cache/ci-policy-bench")
+    s.set_defaults(fn=_cmd_tools)
+
+    s = sub.add_parser(
+        "advise", help="recommend a SAST CI policy for your repository by replaying its recent PRs",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="Replays the last N landing points (merge commits, or first-parent commits for "
+                    "squash-merge histories) of a local clone, runs the installed scanners on base and head, "
+                    "and reports per candidate policy how many PRs it would have blocked, new alerts per PR, "
+                    "alerts already at head and scan time, next to this project's benchmark recall. Picks the "
+                    "policy with the best benchmark recall that stays under your limits and writes CI configs.",
+        epilog="outputs (in --out): advise.html, advise.md, advise.json, new-alerts.sarif, configs/\n"
+               "exit codes: 0 recommendation made; 2 bad input; 3 no policy meets the limits "
+               "(reports still written);\n            4 a scanner failed on some PRs (results partial); "
+               "1 unexpected error\n"
+               "example: cpb advise --repo ~/src/myapp --prs 30 --max-block-rate 0.05")
+    s.add_argument("--repo", help="local git clone to analyse (default: current directory)")
+    s.add_argument("--prs", type=int, default=20, help="number of most recent PRs to replay (default 20)")
+    s.add_argument("--since", help="replay PRs landed on or after this date (YYYY-MM-DD)")
+    s.add_argument("--until", help="replay PRs landed on or before this date (YYYY-MM-DD)")
+    s.add_argument("--branch", default="HEAD", help="branch or commit whose history is replayed (default HEAD)")
+    s.add_argument("--mode", choices=["auto", "merges", "first_parent"], default="auto",
+                   help="PR = merge commit, or every first-parent commit (squash merges); default: auto")
+    s.add_argument("--tools", help="scanners to use, comma-separated: semgrep, opengrep, bandit, gosec, codeql "
+                                   "(default: every installed one except codeql)")
+    s.add_argument("--languages", help="override detection: python, javascript, typescript, java, go")
+    s.add_argument("--max-block-rate", type=float, default=0.10,
+                   help="largest acceptable share of PRs blocked by the policy (default 0.10)")
+    s.add_argument("--max-ci-seconds", type=float, help="largest acceptable full-scan time in seconds")
+    s.add_argument("--bound", choices=["point", "upper"], default="point",
+                   help="compare the block-rate estimate (point) or its 95%% upper bound (upper) with the limit")
+    s.add_argument("--prefer", choices=["detection", "friction", "speed"], default="detection",
+                   help="ranking among policies within the limits (default: detection)")
+    s.add_argument("--out", default="cpb-advise", help="output directory (default ./cpb-advise)")
+    s.add_argument("--jobs", type=int, default=2, help="PRs scanned in parallel (default 2)")
+    s.add_argument("--scope", choices=["changed", "full"], default="changed",
+                   help="changed (default): Semgrep/Opengrep/Bandit scan only the files a PR changed; "
+                        "full: every scanner scans the full tree at base and head (slower, same new alerts "
+                        "for file-local rules)")
+    s.add_argument("--home", help="tool location (default: $CPB_HOME or ~/.cache/ci-policy-bench)")
+    s.add_argument("--rescore", metavar="DIR", help="recompute the recommendation from an earlier --out "
+                                                    "directory with new limits, without scanning")
+    s.add_argument("--quiet", action="store_true", help="no progress output")
+    s.set_defaults(fn=_cmd_advise)
 
     s = sub.add_parser("select", help="select CVE targets (filters, split, holdout)")
     s.add_argument("experiment")
@@ -261,13 +357,18 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     args = build_parser().parse_args(argv)
+    args.prs_given = "--prs" in argv or any(x.startswith("--prs=") for x in argv)
     try:
-        args.fn(args)
+        code = args.fn(args)
     except CpbError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    return 0
+    except KeyboardInterrupt:
+        print("interrupted", file=sys.stderr)
+        return 130
+    return int(code or 0)
 
 
 if __name__ == "__main__":
