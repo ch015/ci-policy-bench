@@ -1,0 +1,26 @@
+# Eclipse Temurin JDK 21.0.13.1+2 (GPL-2.0 with Classpath Exception). CodeQL's
+# Java extraction (build-mode none) runs the java on PATH; without a JDK it
+# extracted nothing ("could not process any of it", seen 2026-12-02 on a
+# macOS host whose /usr/bin/java is only a stub). sha256 values are the
+# release asset digests of adoptium/temurin21-binaries (checked 2026-12-02).
+# Fetch: cpb fetch tool --spec specs/tools/temurin-jdk-21.0.13.1.yaml --dest data/tools
+# Then: export JAVA_HOME=<dir of bin/java>/.. ; PATH=$JAVA_HOME/bin:$PATH
+name: temurin-jdk
+version: "21.0.13.1"
+kind: tar.gz
+binary: jdk-21.0.13.1+2/bin/java
+files:
+  - platform: osx-arm64
+    url: "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.13.1_2.tar.gz"
+    checksum: "sha256:48067f2b7c958ed104a9d8a5749be7d25220b0a356b4d2d1bcfaab3e16ad0b14"
+    binary: jdk-21.0.13.1+2/Contents/Home/bin/java
+  - platform: osx-x86_64
+    url: "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_mac_hotspot_21.0.13.1_2.tar.gz"
+    checksum: "sha256:1b5eff1741bb83d32e2e19aade71452bb42e40f047c01d3e178d438304c9a26d"
+    binary: jdk-21.0.13.1+2/Contents/Home/bin/java
+  - platform: linux-arm64
+    url: "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_aarch64_linux_hotspot_21.0.13.1_2.tar.gz"
+    checksum: "sha256:8c72816a6b308842d5ed1f13e5826b69c567da4784f7238d7e800efa71fe54b1"
+  - platform: linux-x86_64
+    url: "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz"
+    checksum: "sha256:bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e"

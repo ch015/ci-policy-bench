@@ -549,6 +549,10 @@ def advise(opts: Options, log=print) -> tuple[Path, int]:
         # module cache are analyzed with type errors (gosec) or fail (CodeQL).
         for k, v in (("GOPROXY", "off"), ("GOTOOLCHAIN", "local"), ("GOFLAGS", "-mod=mod"), ("GOTELEMETRY", "off")):
             os.environ.setdefault(k, v)
+    jh = toolchain.java_home(home)
+    if "java" in sel and jh and "JAVA_HOME" not in os.environ:
+        os.environ["JAVA_HOME"] = str(jh)
+        os.environ["PATH"] = f"{jh / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"
     gobin = toolchain.go_bin_dir(home)
     if gobin and str(gobin) not in os.environ.get("PATH", ""):
         os.environ["PATH"] = f"{gobin}{os.pathsep}{os.environ.get('PATH', '')}"

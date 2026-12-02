@@ -210,7 +210,7 @@ def fetch_tool(spec_path: Path, dest: Path, platform_key: str | None = None) -> 
     if key not in files:
         raise CpbError(f"no {spec['name']} build for platform {key!r} in {spec_path}; have {sorted(files)}")
     f = files[key]
-    exe = home / spec["binary"]
+    exe = home / f.get("binary", spec["binary"])  # per-platform layout (e.g. macOS JDK Contents/Home)
     if kind == "binary":
         _download(f["url"], exe, f["checksum"])
         exe.chmod(0o755)
@@ -222,7 +222,7 @@ def fetch_tool(spec_path: Path, dest: Path, platform_key: str | None = None) -> 
             with tarfile.open(archive, "r:gz") as tf:
                 tf.extractall(home, filter="data")
         if not exe.exists():
-            raise CpbError(f"{archive.name} has no {spec['binary']} at its top level")
+            raise CpbError(f"{archive.name} has no {exe.relative_to(home)}")
         exe.chmod(0o755)
         return exe
     raise CpbError(f"{spec_path}: unknown tool kind {kind!r} (binary, tar.gz, pip)")

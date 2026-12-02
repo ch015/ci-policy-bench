@@ -237,7 +237,8 @@ def build_parser() -> argparse.ArgumentParser:
                                    "Bandit 1.9.4 into CPB_HOME (default ~/.cache/ci-policy-bench); every download "
                                    "is checked against a pinned sha256 or a hash-locked requirements file.")
     s.add_argument("--with", dest="with_tools", metavar="TOOLS",
-                   help="also install: semgrep, gosec (with the Go toolchain), codeql (comma-separated)")
+                   help="also install: semgrep, gosec (with the Go toolchain), codeql (with a JDK for Java), "
+                        "jdk (comma-separated)")
     s.add_argument("--accept-codeql-terms", action="store_true",
                    help="with --with codeql: confirm you read and accept the GitHub CodeQL Terms and Conditions")
     s.add_argument("--home", help="install location (default: $CPB_HOME or ~/.cache/ci-policy-bench)")

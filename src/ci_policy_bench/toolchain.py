@@ -10,6 +10,8 @@ Everything lives under CPB_HOME (default: $XDG_CACHE_HOME/ci-policy-bench or
     tools/go-1.27.4/go/bin/go
     rules/semgrep-rules                   cpb setup (default): the 2024-12-13 rule
                                           snapshot (LGPL-2.1 + Commons Clause)
+    tools/temurin-jdk-21.0.13.1/...       cpb setup --with jdk (also with codeql): CodeQL's
+                                          Java extraction needs a JDK on PATH
     codeql/codeql/codeql                  cpb setup --with codeql --accept-codeql-terms
 
 A scanner already on PATH is used when CPB_HOME has none. Versions other than
@@ -32,7 +34,8 @@ PINNED = {"semgrep": "1.187.0", "opengrep": "2.1.0", "bandit": "1.9.4", "gosec":
 RULES_SHA = "0f5a85ceab1b82b193d0eaa418784c932d237d68"
 RULES_DIRS = ["python", "javascript", "typescript", "java", "go"]
 DEFAULT_SETUP = ("opengrep", "bandit")
-OPTIONAL_SETUP = ("semgrep", "gosec", "codeql")
+OPTIONAL_SETUP = ("semgrep", "gosec", "codeql", "jdk")
+JDK_SPEC = "temurin-jdk-21.0.13.1.yaml"
 
 
 def cpb_home() -> Path:
@@ -89,6 +92,15 @@ def go_bin_dir(home: Path | None = None) -> Path | None:
     return Path(go).parent if go else None
 
 
+def java_home(home: Path | None = None) -> Path | None:
+    """JAVA_HOME of the JDK `cpb setup --with jdk` installed, if any."""
+    home = home or cpb_home()
+    for java in sorted((home / "tools").glob("temurin-jdk-*/*/Contents/Home/bin/java")) + \
+            sorted((home / "tools").glob("temurin-jdk-*/*/bin/java")):
+        return java.parent.parent
+    return None
+
+
 def _version(name: str, path: str) -> str | None:
     import re
     arg = {"gosec": "-version"}.get(name, "--version")
@@ -140,8 +152,13 @@ def setup(with_tools: list[str], home: Path | None = None, accept_codeql_terms: 
     out["rules"] = str(fetch_pinned_git(src["url"], home / "rules" / "semgrep-rules", src["commit"],
                                         sparse=RULES_DIRS))
     tools = home / "tools"
+    if "codeql" in wanted and "jdk" not in wanted:
+        wanted.append("jdk")  # CodeQL Java extraction needs a JDK (DESIGN §9.6)
     for name in wanted:
         log(f"{name}: installing")
+        if name == "jdk":
+            out[name] = str(fetch_tool(specs / "tools" / JDK_SPEC, tools))
+            continue
         if name == "codeql":
             plat = {"osx-arm64": "osx64", "osx-x86_64": "osx64", "linux-x86_64": "linux64",
                     "linux-arm64": "linux-arm64"}[host_platform()]
