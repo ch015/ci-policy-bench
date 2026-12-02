@@ -2,7 +2,7 @@
 
 import pytest
 
-from ci_policy_bench import cli
+from ci_policy_bench import __version__, cli
 from ci_policy_bench.config import load_experiment
 from ci_policy_bench.cwe import CweMatcher
 from ci_policy_bench.pipeline import stage_score, stage_select, stage_tools
@@ -126,7 +126,7 @@ def test_cli_errors_and_version(tmp_path, capsys):
     assert cli.main(["score", str(tmp_path)]) == 2
     with pytest.raises(SystemExit):
         cli.main(["--version"])
-    assert "cpb 0.2.0" in capsys.readouterr().out
+    assert f"cpb {__version__}" in capsys.readouterr().out
 
 
 def test_real_experiment_fails_clearly_without_data(tmp_path, monkeypatch):
