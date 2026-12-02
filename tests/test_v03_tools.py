@@ -181,3 +181,31 @@ def test_repeated_runs_score_majority_and_report_spread(tmp_path, monkeypatch):
     assert base["repeat"] is None
     assert {k: v for k, v in sc["policies"]["grep:all"].items()} == base["policies"]["grep:all"]
     assert "Repeated runs (grep-baseline: 3 runs per snapshot)" in (run / "report.md").read_text()
+
+
+def test_triage_pool_from_recall_run_holds_v_plus_residuals(tmp_path, monkeypatch):
+    """v0.3: `cpb triage sample <recall run>` samples E1 V+ residual alerts."""
+    import csv
+    from ci_policy_bench import triage
+    from ci_policy_bench.util import read_json, read_jsonl
+    from tests.conftest import REPO_ROOT
+    from tests.test_pipeline_e2e import full_run, sample_cfg
+    monkeypatch.chdir(REPO_ROOT)
+    run = full_run(sample_cfg(tmp_path))
+    pool = triage.residual_pool(run)
+    assert pool and all(a["pr"].endswith("@V+") for a in pool)
+    sc = read_json(run / "scores.json")
+    # every CVE with a residual alert for a tool is counted in that tool's RAR
+    cves = {a["pr"][:-3] for a in pool}
+    assert len(cves) >= max(m["counts"]["res"] for m in sc["policies"].values())
+    post = {(a["cve_id"], a["tool"], a["rule"], a["path"], a["start"]) for a in read_jsonl(run / "alerts.jsonl")
+            if a["role"] == "post"}
+    assert all((a["pr"][:-3], a["tool"], a["rule"], a["path"], a["start"]) in post for a in pool)
+    info = triage.sample(run, tmp_path / "t", n_per_stratum=50, seed=1)
+    assert info["pool_kind"] == "recall" and info["items"] == len(pool)
+    with (tmp_path / "t" / "form.csv").open() as fh:
+        rows = list(csv.DictReader(fh))
+    assert set(rows[0]) == set(triage.FORM_FIELDS)
+    assert all(r["claimed_weakness"] and not r["label"] for r in rows)
+    keys = read_jsonl(tmp_path / "t" / "key.jsonl")
+    assert {k["pool"] for k in keys} == {"recall"}

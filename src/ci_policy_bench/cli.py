@@ -339,7 +339,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("triage", help="blinded human triage: sample a form, import labels, agreement")
     s.add_argument("action", choices=["sample", "import", "agree"])
-    s.add_argument("target", help="sample: replay run dir; import: filled form.csv; agree: labels A")
+    s.add_argument("target", help="sample: replay (E3) or recall (E1) run dir; import: filled form.csv; agree: labels A")
     s.add_argument("other", nargs="?", help="agree: labels B")
     s.add_argument("--out", help="sample: output dir; import: labels JSONL")
     s.add_argument("--n-per-stratum", type=int, default=96)

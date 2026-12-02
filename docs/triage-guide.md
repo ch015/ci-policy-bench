@@ -4,7 +4,10 @@
 
 ## 1. 무엇을 판정하는가
 
-PR 재생(E3)에서 나온 **신규 경고** 하나하나가 판정 단위다. 정책 단위로 판정하지 않는다. 정책별 지표는 판정된 경고 레이블에서 계산한다(DESIGN §6.3-2).
+판정 단위는 경고 하나다. 정책 단위로 판정하지 않는다. 정책별 지표는 판정된 경고 레이블에서 계산한다(DESIGN §6.3-2). 판정 풀은 두 가지다.
+
+- **PR 재생(E3)의 신규 경고**: FBR, Block Precision용. `cpb triage sample <replay 실행 디렉터리>`
+- **E1의 V⁺ 잔존 경고**(v0.3): 수정 후 버전에서, 수정 위치(L⁺)에, CVE의 CWE 계열로, 수정 전 버전에서도 위치가 맞았던 규칙이 내는 경고. 고친 코드에 대한 오탐이거나 불완전한 수정의 신호라서 실제 코드 정밀도 P̂와 eFPR 추정에 쓴다(DESIGN §6.3, §7.2). `cpb triage sample <recall 실행 디렉터리>`, 항목 키는 `<CVE>@V+`.
 
 | 레이블 | 뜻 | 예 |
 |---|---|---|
@@ -25,6 +28,7 @@ PR 재생(E3)에서 나온 **신규 경고** 하나하나가 판정 단위다. �
 ```bash
 # 1) 층화 표본과 맹검 양식 만들기 (층 = 도구 × 공통 심각도 × 언어, 층당 최대 n개)
 cpb triage sample results/<replay run> --out work/triage/r1 --n-per-stratum 96 --seed 20261130
+cpb triage sample results/<recall run> --out work/triage/e1 --n-per-stratum 96 --seed 20261130   # E1 V⁺ 잔존 경고
 # 2) 판정자가 work/triage/r1/form.csv 의 label, note 칸을 채운다 (스프레드시트 가능, CSV로 저장)
 # 3) 레이블 가져오기 (판정자 ID는 가명)
 cpb triage import work/triage/r1/form.csv --key work/triage/r1/key.jsonl --rater R1 --out labels/g3-R1.jsonl
