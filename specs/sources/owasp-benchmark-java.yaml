@@ -1,0 +1,8 @@
+# OWASP Benchmark for Java v1.2 (DESIGN §4.2). GPL-2.0: cloned by the user,
+# never copied into this repository; only aggregate scores are published.
+# 2,740 test cases in src/main/java/org/owasp/benchmark/testcode, expected
+# results in expectedresults-1.2.csv. Pinned at the master head of 2026-11-30.
+name: BenchmarkJava
+license: "GPL-2.0"
+url: "https://github.com/OWASP-Benchmark/BenchmarkJava.git"
+commit: "cf1a3e951c25e07dee587d5d6f5474f22f81928c"

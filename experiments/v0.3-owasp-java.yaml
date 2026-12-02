@@ -1,0 +1,51 @@
+# E2 (DESIGN §8.1) v0.3: OWASP Benchmark for Java v1.2 (2,740 test cases,
+# GPL-2.0, never copied here). Semgrep CE and Opengrep with the java rules
+# of the 2024-12 snapshot (3 runs each), CodeQL java-queries 1.12.2 from the
+# 2.27.6 bundle with build-mode none (no Maven build, no network). On the host.
+# Needs: cpb fetch git --spec specs/sources/owasp-benchmark-java.yaml --dest data/owasp/BenchmarkJava
+kind: benchmark
+name: v0.3-owasp-java
+seed: 20261130
+workdir: work/v0.3-owasp-java
+results_dir: results
+tool_cache: work/v0.3-cache
+tools:
+  - &semgrep_java
+    id: semgrep-java
+    adapter: semgrep
+    languages: [java]
+    version: "1.187.0"
+    rules_root: data/rules/semgrep-rules
+    rules_dirs: [java]
+    rules_sha: 0f5a85ceab1b82b193d0eaa418784c932d237d68
+    timeout_s: 3600
+    repeat: 3
+  - {<<: *semgrep_java, id: opengrep-java, engine: opengrep, version: "2.1.0", binary: data/tools/opengrep-2.1.0/opengrep}
+  - &codeql_java
+    id: codeql-default-java
+    adapter: codeql
+    language: java
+    languages: [java]
+    suite: "codeql/java-queries@1.12.2:codeql-suites/java-code-scanning.qls"
+    version: "2.27.6"
+    build_mode: none
+    db_cache: work/v0.3-owasp-java/codeql-db
+    ram_mb: 6144
+    timeout_s: 3600
+  - {<<: *codeql_java, id: codeql-extended-java, suite: "codeql/java-queries@1.12.2:codeql-suites/java-security-extended.qls"}
+policies:
+  - {id: semgrep:all, tools: [semgrep-java]}
+  - {id: semgrep:high, tools: [semgrep-java], severity_min: high}
+  - {id: opengrep:all, tools: [opengrep-java]}
+  - {id: opengrep:high, tools: [opengrep-java], severity_min: high}
+  - {id: codeql:default, tools: [codeql-default-java]}
+  - {id: codeql:security-extended, tools: [codeql-extended-java]}
+  - {id: codeql:security-extended:high, tools: [codeql-extended-java], severity_min: high}
+  - {id: semgrep+codeql-ext, union: [semgrep:all, codeql:security-extended]}
+benchmark:
+  name: OWASP Benchmark for Java
+  repo: data/owasp/BenchmarkJava
+  sha: cf1a3e951c25e07dee587d5d6f5474f22f81928c
+  expected: expectedresults-1.2.csv
+  testcode: src/main/java/org/owasp/benchmark/testcode
+  language: java

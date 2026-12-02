@@ -1,0 +1,17 @@
+# E2 (DESIGN §8.1) v0.3: OWASP Benchmark for Python with the v0.3 tools
+# (Semgrep CE and Opengrep 3 runs each, Bandit, CodeQL), on the host.
+# Needs: cpb fetch git --spec specs/sources/owasp-benchmark-python.yaml --dest data/owasp/BenchmarkPython
+kind: benchmark
+name: v0.3-owasp-python
+seed: 20261130
+include: [experiments/v0.3-tools.yaml]
+workdir: work/v0.3-owasp-python
+results_dir: results
+tool_cache: work/v0.3-cache
+benchmark:
+  name: OWASP Benchmark for Python
+  repo: data/owasp/BenchmarkPython
+  sha: f1291485808b66e20ddb6b01b10dc71b3df8c8ba
+  expected: expectedresults-0.1.csv
+  testcode: testcode
+  language: python
