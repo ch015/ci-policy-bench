@@ -162,6 +162,20 @@ def test_recommend_respects_limits_and_preferences():
     assert rec["blocking"] is None
 
 
+def test_recommend_and_render_with_e2_only_summary():
+    """A summary without E1 (v0.3 ships E2 only): rank and pick report-only by the E2 score."""
+    from ci_policy_bench.advise_render import _bench_cell, _bench_line
+    rows = [_row("low", 0.0, None), _row("high", 0.30, None), _row("mid", 0.05, None)]
+    for r, sc in zip(rows, (10.0, 60.0, 30.0)):
+        r["detection"]["e2"] = {"python": {"score": sc}}
+    rec = recommend(rows, Options(repo=".", max_block_rate=0.10))
+    assert rec["blocking"] == "mid" and rec["report_only"] == "high"
+    mid = next(r for r in rec["candidates"] if r["policy"] == "mid")
+    assert _bench_cell(mid) == "no E1 data; E2 OWASP Benchmark score python 30.0"
+    assert _bench_line({"version": "0.3.0", "e1": None, "e2": {"python": {}, "java": {}}}).startswith(
+        "E1: not included in this summary; E2 languages: java, python")
+
+
 def test_configs_for_union_policies():
     """A union recommendation (e.g. semgrep+codeql-ext) writes both workflows (rescore of flask crashed)."""
     import yaml

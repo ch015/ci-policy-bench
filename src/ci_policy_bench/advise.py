@@ -500,7 +500,9 @@ def recommend(rows: list[dict], opts: Options) -> dict:
     report_ok = [r for r in rows if not r["failed_tools"] and r["n_prs"] and time_ok(r)]
     report_ok.sort(key=lambda r: (-det(r), -e2(r), speed(r)))
     report_only = report_ok[0] if report_ok else None
-    if report_only and blocking and (report_only["policy"] == blocking["policy"] or det(report_only) <= det(blocking)):
+    # E1 recall first; E2 (synthetic OWASP score) decides when E1 is absent or tied
+    if report_only and blocking and (report_only["policy"] == blocking["policy"] or
+                                     (det(report_only), e2(report_only)) <= (det(blocking), e2(blocking))):
         report_only = None
     return {"candidates": rows, "blocking": blocking["policy"] if blocking else None,
             "report_only": report_only["policy"] if report_only else None,

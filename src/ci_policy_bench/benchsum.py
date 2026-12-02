@@ -67,8 +67,9 @@ def build(e1: Path | None, e2: dict[str, Path], out: Path) -> dict:
     doc = {"version": __version__,
            "source": "ci-policy-bench results (README 'v0.3 벤치마크 결과'); pinned tool versions in "
                      "experiments/v0.3-tools.yaml",
-           "notes": ["E1 = GHSA fix commits (PyPI, npm), Recall_loc at (func, CWE family) matching; "
-                     "not measured on the user's repository",
+           "notes": [("E1 = GHSA fix commits (PyPI, npm), Recall_loc at (func, CWE family) matching; "
+                      "not measured on the user's repository") if e1 else
+                     "E1 not included in this summary: advise ranks by E2 where E1 is missing",
                      "E2 = OWASP Benchmark Score (100 x mean category Youden J), synthetic test cases"],
            "e1": e1_summary(e1) if e1 else None,
            "e2": {lang: e2_summary(p) for lang, p in sorted(e2.items())}}

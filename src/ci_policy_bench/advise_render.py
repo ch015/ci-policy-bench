@@ -42,6 +42,14 @@ def _det_cell(r: dict) -> str:
     return f"{_pc(w)} — " + ", ".join(parts)
 
 
+def _bench_cell(r: dict) -> str:
+    """E1 recall, or the E2 score when only E2 covers the repository's languages."""
+    if r["detection"]["recall_loc_weighted"] is not None:
+        return _det_cell(r)
+    e2 = _e2_cell(r)
+    return "no benchmark data" if e2 == "—" else f"no E1 data; E2 OWASP Benchmark score {e2}"
+
+
 def _e2_cell(r: dict) -> str:
     e2 = r["detection"]["e2"]
     return ", ".join(f"{lg} {v['score']:.1f}" for lg, v in e2.items() if v.get("score") is not None) or "—"
@@ -64,17 +72,22 @@ def summary_lines(doc: dict) -> list[str]:
     if rec["blocking"]:
         r = next(x for x in _rows(doc) if x["policy"] == rec["blocking"])
         out.append(f"**Block PRs with `{rec['blocking']}`.** On the last {r['n_prs']} PRs it would have blocked "
-                   f"{_block_cell(r)}; benchmark recall for your languages: {_det_cell(r)}.")
+                   f"{_block_cell(r)}; benchmark detection for your languages: {_bench_cell(r)}.")
     else:
         out.append("**No candidate policy meets the limits** (exit code 3). Consider report-only mode below, a "
                    "higher --max-block-rate, or more PRs (--prs) for a tighter estimate.")
     if all(r["detection"]["recall_loc_weighted"] is None for r in _rows(doc)):
-        out.append("No benchmark recall is available for these languages or policies, so candidates within the "
-                   "limits are ranked by block rate, then scan time.")
+        if any(_e2_cell(r) != "—" for r in _rows(doc)):
+            out.append("No E1 recall (real CVE fixes) is available for these languages or policies, so candidates "
+                       "within the limits are ranked by the E2 OWASP Benchmark score (synthetic test cases), then "
+                       "block rate, then scan time.")
+        else:
+            out.append("No benchmark data is available for these languages or policies, so candidates within the "
+                       "limits are ranked by block rate, then scan time.")
     if rec["report_only"]:
         r = next(x for x in _rows(doc) if x["policy"] == rec["report_only"])
         out.append(f"**Also run `{rec['report_only']}` without blocking** (annotations / SARIF upload): it has "
-                   f"higher benchmark recall ({_det_cell(r)}) but would block {_block_cell(r)}.")
+                   f"higher benchmark detection ({_bench_cell(r)}) but would block {_block_cell(r)}.")
     return out
 
 
@@ -142,9 +155,11 @@ def render_md(doc: dict, bench: dict) -> str:
 
 
 def _bench_line(bench: dict) -> str:
-    e1 = bench.get("e1") or {}
-    return (f"E1: {e1.get('n_cves', '?')} CVEs from {e1.get('n_projects', '?')} projects "
-            f"(ci-policy-bench {bench.get('version', '?')}, {bench.get('source', '')}).")
+    e1 = bench.get("e1")
+    e1s = (f"E1: {e1.get('n_cves', '?')} CVEs from {e1.get('n_projects', '?')} projects" if e1 else
+           "E1: not included in this summary")
+    e2s = ", ".join(sorted(bench.get("e2") or {})) or "none"
+    return f"{e1s}; E2 languages: {e2s} (ci-policy-bench {bench.get('version', '?')}, {bench.get('source', '')})."
 
 
 _CSS = """body{font:15px/1.5 system-ui,sans-serif;max-width:1200px;margin:2em auto;padding:0 1em;color:#1b1f24}
