@@ -1,0 +1,173 @@
+{
+  "e1": null,
+  "e2": {
+    "java": {
+      "benchmark": {
+        "n_real": 1415,
+        "n_tests": 2740,
+        "name": "OWASP Benchmark for Java",
+        "sha": "cf1a3e951c25e07dee587d5d6f5474f22f81928c"
+      },
+      "policies": {
+        "codeql:default": {
+          "avg_FPR": 0.2286835926498111,
+          "avg_TPR": 0.7871572871572871,
+          "n_categories_scored": 11,
+          "score": 55.84736945074761
+        },
+        "codeql:security-extended": {
+          "avg_FPR": 0.37993742257229624,
+          "avg_TPR": 1.0,
+          "n_categories_scored": 11,
+          "score": 62.00625774277037
+        },
+        "codeql:security-extended:high": {
+          "avg_FPR": 0.37993742257229624,
+          "avg_TPR": 0.9090909090909091,
+          "n_categories_scored": 11,
+          "score": 52.91534865186129
+        },
+        "opengrep+codeql-ext": {
+          "avg_FPR": 0.5546300065788836,
+          "avg_TPR": 1.0,
+          "n_categories_scored": 11,
+          "score": 44.536999342111635
+        },
+        "opengrep:all": {
+          "avg_FPR": 0.39978535185587616,
+          "avg_TPR": 0.8069008729709798,
+          "n_categories_scored": 11,
+          "score": 40.71155211151037
+        },
+        "opengrep:high": {
+          "avg_FPR": 0.13643097643097643,
+          "avg_TPR": 0.17274246221614645,
+          "n_categories_scored": 11,
+          "score": 3.6311485785169997
+        },
+        "semgrep+codeql-ext": {
+          "avg_FPR": 0.5887303951214578,
+          "avg_TPR": 1.0,
+          "n_categories_scored": 11,
+          "score": 41.12696048785422
+        },
+        "semgrep:all": {
+          "avg_FPR": 0.4409358971382622,
+          "avg_TPR": 0.7896730367225359,
+          "n_categories_scored": 11,
+          "score": 34.87371395842735
+        },
+        "semgrep:high": {
+          "avg_FPR": 0.15065319865319865,
+          "avg_TPR": 0.16643882433356116,
+          "n_categories_scored": 11,
+          "score": 1.578562568036252
+        }
+      },
+      "repo_commit": "f05d647c3d0c0f759e164c1c11222c2f581033b7",
+      "run_id": "v0.3-owasp-java-c4500da3a241"
+    },
+    "python": {
+      "benchmark": {
+        "n_real": 452,
+        "n_tests": 1230,
+        "name": "OWASP Benchmark for Python",
+        "sha": "f1291485808b66e20ddb6b01b10dc71b3df8c8ba"
+      },
+      "policies": {
+        "bandit:all": {
+          "avg_FPR": 0.15674603174603177,
+          "avg_TPR": 0.25,
+          "n_categories_scored": 14,
+          "score": 9.325396825396826
+        },
+        "bandit:high": {
+          "avg_FPR": 0.07142857142857142,
+          "avg_TPR": 0.03846153846153846,
+          "n_categories_scored": 14,
+          "score": -3.2967032967032965
+        },
+        "codeql:default": {
+          "avg_FPR": 0.18993520526233712,
+          "avg_TPR": 0.3216045392515981,
+          "n_categories_scored": 14,
+          "score": 13.166933398926094
+        },
+        "codeql:security-extended": {
+          "avg_FPR": 0.18993520526233712,
+          "avg_TPR": 0.3216045392515981,
+          "n_categories_scored": 14,
+          "score": 13.166933398926094
+        },
+        "codeql:security-extended:high": {
+          "avg_FPR": 0.15252023927594258,
+          "avg_TPR": 0.2666594843065431,
+          "n_categories_scored": 14,
+          "score": 11.413924503060057
+        },
+        "grep:all": {
+          "avg_FPR": 0.09523809523809523,
+          "avg_TPR": 0.10989010989010987,
+          "n_categories_scored": 14,
+          "score": 1.4652014652014655
+        },
+        "opengrep+bandit": {
+          "avg_FPR": 0.3306152055733576,
+          "avg_TPR": 0.41489621489621487,
+          "n_categories_scored": 14,
+          "score": 8.428100932285734
+        },
+        "opengrep+codeql-ext": {
+          "avg_FPR": 0.39608697631558604,
+          "avg_TPR": 0.5310062486533075,
+          "n_categories_scored": 14,
+          "score": 13.491927233772147
+        },
+        "opengrep:all": {
+          "avg_FPR": 0.2591866341447861,
+          "avg_TPR": 0.35934065934065934,
+          "n_categories_scored": 14,
+          "score": 10.015402519587322
+        },
+        "opengrep:high": {
+          "avg_FPR": 0.16805362921867778,
+          "avg_TPR": 0.2879120879120879,
+          "n_categories_scored": 14,
+          "score": 11.985845869341015
+        },
+        "semgrep+bandit": {
+          "avg_FPR": 0.3306152055733576,
+          "avg_TPR": 0.41489621489621487,
+          "n_categories_scored": 14,
+          "score": 8.428100932285734
+        },
+        "semgrep+codeql-ext": {
+          "avg_FPR": 0.39608697631558604,
+          "avg_TPR": 0.5310062486533075,
+          "n_categories_scored": 14,
+          "score": 13.491927233772147
+        },
+        "semgrep:all": {
+          "avg_FPR": 0.2591866341447861,
+          "avg_TPR": 0.35934065934065934,
+          "n_categories_scored": 14,
+          "score": 10.015402519587322
+        },
+        "semgrep:high": {
+          "avg_FPR": 0.16805362921867778,
+          "avg_TPR": 0.2879120879120879,
+          "n_categories_scored": 14,
+          "score": 11.985845869341015
+        }
+      },
+      "repo_commit": "f05d647c3d0c0f759e164c1c11222c2f581033b7",
+      "run_id": "v0.3-owasp-python-f06040b2707e"
+    }
+  },
+  "notes": [
+    "E1 not included in this summary: advise ranks by E2 where E1 is missing",
+    "E2 = OWASP Benchmark Score (100 x mean category Youden J), synthetic test cases"
+  ],
+  "source": "ci-policy-bench results (README 'v0.3 벤치마크 결과'); pinned tool versions in experiments/v0.3-tools.yaml",
+  "version": "0.3.0"
+}
