@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -33,3 +34,39 @@ jobs:
           uv run --frozen cpb run examples/sample/experiment.yaml
           cmp results/sample-recall-*/scores.json /tmp/scores-1.json
           cmp results/sample-recall-*/report.md /tmp/report-1.md
+
+  install:
+    # The user path: install the CLI as a tool (no project venv) and read the help.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.12.19"
+      - name: uv tool install from the checkout
+        run: |
+          uv tool install .
+          cpb --version
+          for c in setup tools advise run triage; do cpb $c --help > /dev/null; done
+          cpb tools
+
+  real-tools:
+    # Manual only: downloads pinned scanners (network) and runs `cpb advise`
+    # on this repository's own history. No secrets are used.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.12.19"
+      - name: Install cpb and the pinned scanners
+        run: |
+          uv tool install .
+          cpb setup --with semgrep
+      - name: Advise on this repository (report only, never fails the job on the recommendation)
+        run: |
+          cpb advise --repo . --prs 10 --out advise-out || test $? -eq 3
+          cat advise-out/advise.md
